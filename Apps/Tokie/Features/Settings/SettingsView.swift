@@ -281,18 +281,22 @@ struct TrackingTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Idle threshold · \(s.idleThresholdMinutes) min").font(.system(size: 13, weight: .semibold))
-                            Text("Never fires during calls or while video keeps the display awake.")
-                                .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                        }
-                        Spacer()
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Idle threshold").font(.system(size: 13, weight: .semibold))
+                        Text("Never fires during calls or while video keeps the display awake.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.muted)
                     }
-                    Slider(value: Binding(get: { Double(s.idleThresholdMinutes) }, set: { s.idleThresholdMinutes = Int($0) }),
-                           in: 1...30, step: 1) { editing in if !editing { save() } }
-                        .frame(maxWidth: 420)
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { [5, 15, 30].min(by: { abs($0 - s.idleThresholdMinutes) < abs($1 - s.idleThresholdMinutes) }) ?? 5 },
+                        set: { s.idleThresholdMinutes = $0; save() }
+                    )) {
+                        Text("5 min").tag(5)
+                        Text("15 min").tag(15)
+                        Text("30 min").tag(30)
+                    }
+                    .labelsHidden().fixedSize()
                 }
                 .padding(16)
                 row("Detect calls and meetings", "While Zoom, Teams, FaceTime, Slack or a browser meeting is on, you aren’t marked idle.",

@@ -48,7 +48,7 @@ struct ReviewView: View {
                 .help("Settings (⌘,)")
         }
         .padding(.leading, 94)
-        .padding(.trailing, 20)
+        .padding(.trailing, 12)
         .padding(.vertical, 12)
         .background(WindowDragArea())
     }
@@ -106,10 +106,6 @@ private struct TrackingStatusPill: View {
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.accent)
-                } else {
-                    Text(detail(h))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Theme.muted)
                 }
             } else {
                 Button("Start") {
@@ -132,6 +128,7 @@ private struct TrackingStatusPill: View {
         .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 7).fill(Theme.panel))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.border))
+        .help(app.helper.map(detail) ?? "TokieHelper isn’t running")
     }
 
     private var dotColor: Color {
