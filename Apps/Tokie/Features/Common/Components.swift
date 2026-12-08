@@ -133,7 +133,7 @@ struct KPICard<Content: View>: View {
     }
 }
 
-/// Horizontal bar used in Overview lists and the inspector breakdown.
+/// Horizontal bar used in the inspector and Reports breakdown.
 struct ValueBar: View {
     var fraction: Double
     var color: Color
@@ -179,7 +179,7 @@ enum DateText {
     }
 }
 
-/// One app or website with its color, name and time; used by the sidebar, Overview and Reports.
+/// One app or website with its color, name and time; used by the inspector and Reports.
 struct UsageLabel: View {
     let key: UsageKey
     var size: CGFloat = 13

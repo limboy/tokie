@@ -12,41 +12,11 @@ struct AppAlert: Identifiable {
 /// App-wide state: the open database, today's usage, helper health and navigation.
 @MainActor
 final class AppModel: ObservableObject {
-    enum Screen: String, CaseIterable, Identifiable {
-        case review, overview, reports, settings
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .review: "Review"
-            case .overview: "Overview"
-            case .reports: "Reports"
-            case .settings: "Settings"
-            }
-        }
-        var icon: String {
-            switch self {
-            case .review: "list.bullet.indent"
-            case .overview: "chart.bar"
-            case .reports: "doc.text"
-            case .settings: "gearshape"
-            }
-        }
-        var shortcut: Int {
-            switch self {
-            case .review: 1
-            case .overview: 2
-            case .reports: 3
-            case .settings: 4
-            }
-        }
-    }
-
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case permissions = "Permissions", tracking = "Tracking", cli = "CLI & MCP"
+        case permissions = "Permissions", tracking = "Tracking", reports = "Reports", cli = "CLI"
         var id: String { rawValue }
     }
 
-    @Published var screen: Screen = .review
     @Published var settingsTab: SettingsTab = .permissions
     @Published var reviewDay = Calendar.current.startOfDay(for: Date())
     /// App or site picked on the timeline or inspector: the timeline highlights only its activity.
@@ -144,15 +114,22 @@ final class AppModel: ObservableObject {
 
     // MARK: URL scheme
 
-    /// tokie://open?view=review · tokie://pause?minutes=30 · tokie://resume
-    func handle(url: URL) {
+    /// tokie://open?view=review|settings|reports · tokie://pause?minutes=30 · tokie://resume
+    func handle(url: URL, openSettings: () -> Void) {
         guard url.scheme == "tokie" else { return }
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         NSApp.activate(ignoringOtherApps: true)
         switch url.host ?? "" {
         case "open":
-            if let v = q["view"], let s = Screen(rawValue: v) { screen = s }
+            if let v = q["view"] {
+                if v == "settings" {
+                    openSettings()
+                } else if v == "reports" {
+                    settingsTab = .reports
+                    openSettings()
+                }
+            }
             if let d = q["date"], let day = TimeFormat.parseISODay(d) { reviewDay = day }
         case "pause":
             helperCall("pause", q["minutes"].map { ["minutes": $0] } ?? [:])

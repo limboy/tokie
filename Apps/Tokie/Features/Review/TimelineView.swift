@@ -214,10 +214,10 @@ struct DayHourlyChart: View {
             return out
         }
 
-        // Merge slices by UsageKey (handles e.g. same site across two browsers in one hour).
+        // Group slices by top-level app so browser tabs roll up into their browser color in stacked bars.
         var byKey: [UsageKey: Double] = [:]
         for slice in bucket.slices {
-            byKey[slice.key, default: 0] += slice.seconds
+            byKey[.app(slice.appName), default: 0] += slice.seconds
         }
         let rankOrder: ((UsageKey, Double), (UsageKey, Double)) -> Bool = { a, b in
             let ra = vm.weekRank[a.0] ?? .max
@@ -259,7 +259,7 @@ struct DayHourlyChart: View {
         let span = String(format: "%02d:00 – %02d:00", h, h + 1)
         guard bucket.totalSeconds > 0 else { return "\(span) · No activity" }
         var merged: [UsageKey: Double] = [:]
-        for s in bucket.slices { merged[s.key, default: 0] += s.seconds }
+        for s in bucket.slices { merged[.app(s.appName), default: 0] += s.seconds }
         let top = merged.sorted { ($0.value, $1.key.label) > ($1.value, $0.key.label) }.prefix(3)
             .map { "\($0.key.label) \(DurationFormat.compact($0.value))" }
         let total = DurationFormat.compact(bucket.totalSeconds)

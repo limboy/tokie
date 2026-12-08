@@ -60,8 +60,8 @@ public struct UsageStat: Sendable, Hashable, Identifiable {
     public var id: UsageKey { key }
 }
 
-/// Totals for a date range, grouped by app and website. Every surface (timeline, sidebar, Overview,
-/// Reports, menu bar, CLI and MCP) uses this one implementation so the numbers always agree.
+/// Totals for a date range, grouped by app and website. Every surface (timeline, Reports,
+/// menu bar, and CLI) uses this one implementation so the numbers always agree.
 public struct UsageReport: Sendable {
     public var range: DayRange
     /// Union of non-idle activity, so overlapping rows never count twice.

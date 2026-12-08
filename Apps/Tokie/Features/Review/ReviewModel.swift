@@ -75,7 +75,7 @@ final class ReviewModel: ObservableObject {
         now = Date()
         activities = (try? store.activities(from: range.start, to: range.end)) ?? []
         usage = UsageReport.compute(range: range, activities: activities)
-        weekRank = Dictionary(uniqueKeysWithValues: (usage?.items ?? []).enumerated().map { ($1.key, $0) })
+        weekRank = Dictionary(uniqueKeysWithValues: (usage?.apps ?? []).enumerated().map { ($1.key, $0) })
         hourlyDays = HourlyDayUsage.compute(days: days, activities: activities)
         if let sel = selection, !exists(sel) { selection = nil }
     }

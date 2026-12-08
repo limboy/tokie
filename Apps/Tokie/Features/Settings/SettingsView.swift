@@ -7,11 +7,6 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Settings").font(.system(size: 22, weight: .bold)).tracking(-0.3)
-                .allowsHitTesting(false)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 6)
-                .background(WindowDragArea())
             HStack(spacing: 22) {
                 ForEach(AppModel.SettingsTab.allCases) { t in
                     let on = app.settingsTab == t
@@ -26,20 +21,26 @@ struct SettingsView: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 28)
-            .background(WindowDragArea())
+            .padding(.horizontal, 24)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-            ScrollView {
-                Group {
-                    switch app.settingsTab {
-                    case .permissions: PermissionsTab()
-                    case .tracking: TrackingTab()
-                    case .cli: CLITab()
+
+            if app.settingsTab == .reports {
+                ReportsView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    Group {
+                        switch app.settingsTab {
+                        case .permissions: PermissionsTab()
+                        case .tracking: TrackingTab()
+                        case .cli: CLITab()
+                        case .reports: EmptyView()
+                        }
                     }
+                    .frame(maxWidth: 920, alignment: .leading)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: 980, alignment: .leading)
-                .padding(28)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -363,7 +364,7 @@ struct TrackingTab: View {
     private func save() { app.saveSettings(s) }
 }
 
-// MARK: - CLI & MCP
+// MARK: - CLI
 
 struct CLITab: View {
     @State private var linkTarget: String?
@@ -373,50 +374,27 @@ struct CLITab: View {
     private var bundledCLI: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tokie") }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Command-line tool").font(.system(size: 14, weight: .bold))
-                if let linkTarget {
-                    (Text("Installed at ") + Text("~/.local/bin/tokie").font(.system(size: 12, design: .monospaced)))
-                        .font(.system(size: 12))
-                    Text("→ \(linkTarget)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                        .lineLimit(2).truncationMode(.middle)
-                } else {
-                    Text("Not installed. The link points at the copy inside Tokie.app, so it updates with the app.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                }
-                CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week")
-                    .frame(height: 110)
-                HStack {
-                    Button(linkTarget == nil ? "Install CLI link" : "Reinstall CLI link", action: install)
-                        .buttonStyle(SecondaryButtonStyle(height: 30))
-                    if let message { Text(message).font(.system(size: 11)).foregroundStyle(Theme.muted) }
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Command-line tool").font(.system(size: 14, weight: .bold))
+            if let linkTarget {
+                (Text("Installed at ") + Text("~/.local/bin/tokie").font(.system(size: 12, design: .monospaced)))
+                    .font(.system(size: 12))
+                Text("→ \(linkTarget)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                    .lineLimit(2).truncationMode(.middle)
+            } else {
+                Text("Not installed. The link points at the copy inside Tokie.app, so it updates with the app.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
-            .sectionCard(padding: 18)
-            .frame(maxWidth: .infinity)
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Local MCP server").font(.system(size: 14, weight: .bold))
-                Text("Add Tokie to Claude Code, Claude Desktop, Cursor or Codex. Runs over stdio; nothing goes through a cloud relay.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                CodeBlock(text: "claude mcp add tokie -- \(linkTarget == nil ? bundledCLI.path : "tokie") mcp", copyable: true)
-                    .frame(height: 60)
-                Text("Read-only tools: current status, the day’s timeline, and time by app and website for any date range.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("HTTP mode on 127.0.0.1:24680").font(.system(size: 13, weight: .semibold))
-                        Text("Bearer-token HTTP transport arrives in a later release.").font(.system(size: 12)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    PillSwitch(isOn: .constant(false), disabled: true)
-                }
-                .padding(.top, 6)
+            CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week")
+                .frame(height: 110)
+            HStack {
+                Button(linkTarget == nil ? "Install CLI link" : "Reinstall CLI link", action: install)
+                    .buttonStyle(SecondaryButtonStyle(height: 30))
+                if let message { Text(message).font(.system(size: 11)).foregroundStyle(Theme.muted) }
             }
-            .sectionCard(padding: 18)
-            .frame(maxWidth: .infinity)
         }
+        .sectionCard(padding: 18)
+        .frame(maxWidth: 560, alignment: .leading)
         .onAppear(perform: refresh)
     }
 

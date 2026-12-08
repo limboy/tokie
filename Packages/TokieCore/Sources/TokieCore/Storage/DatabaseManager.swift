@@ -6,7 +6,7 @@ public enum DatabaseRole: Sendable {
     case helper
     /// Tokie.app: reads and writes user edits (projects, rules, entries).
     case app
-    /// `tokie` CLI: read-only unless `writable` (MCP write tools).
+    /// `tokie` CLI: read-only unless `writable`.
     case cli(writable: Bool)
 }
 

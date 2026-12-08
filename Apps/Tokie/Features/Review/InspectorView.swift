@@ -104,7 +104,7 @@ struct RangeSummary: View {
     @ObservedObject var vm: ReviewModel
 
     var body: some View {
-        let items = Array((vm.usage?.items ?? []).prefix(12))
+        let items = Array((vm.usage?.apps ?? []).prefix(12))
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel("This week")
             Text(DurationFormat.compact(vm.trackedSeconds) + " tracked").font(.system(size: 16, weight: .bold))
@@ -127,7 +127,7 @@ struct RangeSummary: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("Click an app or site to highlight it across the week.")
+                Text("Click an app to inspect or highlight it across the week.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
         }
@@ -143,7 +143,7 @@ struct DayInspector: View {
 
     var body: some View {
         let report = vm.dayReport(for: dayStart)
-        let items = Array((report?.items ?? []).prefix(12))
+        let items = Array((report?.apps ?? []).prefix(12))
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel("Day")
             Text(DateText.long(dayStart)).font(.system(size: 16, weight: .bold))
@@ -182,7 +182,7 @@ struct HourInspector: View {
 
     var body: some View {
         let report = vm.hourReport(dayStart: dayStart, hour: hour)
-        let items = report?.items ?? []
+        let items = report?.apps ?? []
         VStack(alignment: .leading, spacing: 12) {
             SectionLabel(DateText.long(dayStart))
             Text(String(format: "%02d:00 – %02d:00", hour, hour + 1)).font(.system(size: 16, weight: .bold))

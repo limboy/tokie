@@ -1,7 +1,7 @@
 import Foundation
 import TokieCore
 
-/// `tokie` — command-line access and local MCP server (§5.7.3).
+/// `tokie` — command-line access (§5.7.3).
 struct CLI {
     var args: [String]
 
@@ -65,7 +65,6 @@ usage: tokie <command> [options]
                                  Time tracked, by app and by website
   export --format csv|json|markdown [range options] [--activities] [--strip-titles] [-o FILE]
   pause [MINUTES] | resume       Pause or resume automatic tracking (needs TokieHelper)
-  mcp                            Run the local MCP server over stdio
   install-cli                    Link this binary to ~/.local/bin/tokie
   demo-seed                      Load the sample workday (for trying Tokie out)
 """
@@ -89,7 +88,7 @@ case "status":
         print("TokieHelper is not running")
     }
     if let r = try? store.usage(DayRange.day(containing: Date())) {
-        let top = r.items.prefix(3).map { "\($0.key.label) \(DurationFormat.compact($0.seconds))" }
+        let top = r.apps.prefix(3).map { "\($0.key.label) \(DurationFormat.compact($0.seconds))" }
         print("\(DurationFormat.compact(r.trackedSeconds)) tracked today" + (top.isEmpty ? "" : " · " + top.joined(separator: ", ")))
     }
 
@@ -142,9 +141,6 @@ case "pause", "resume":
         _ = try ControlSocketClient().call(command, args, as: Empty.self)
         print(command == "pause" ? "Tracking paused" + (args["minutes"].map { " for \($0) min" } ?? "") : "Tracking resumed")
     } catch { fail(error.localizedDescription) }
-
-case "mcp":
-    MCPServer(store: openStore(writable: false)).run()
 
 case "install-cli":
     let target = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".local/bin/tokie")

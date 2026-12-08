@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct ReportsView: View {
     @EnvironmentObject var app: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     enum Period: String, CaseIterable, Identifiable {
         case today = "Today", last7 = "Last 7 days", thisMonth = "This month", lastMonth = "Last month", custom = "Custom…"
@@ -19,7 +20,7 @@ struct ReportsView: View {
     @State private var period: Period = .last7
     @State private var customFrom = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
     @State private var customTo = Date()
-    @State private var grouping: Grouping = .all
+    @State private var grouping: Grouping = .apps
     @State private var activities: [Activity] = []
     @State private var report: UsageReport?
     @State private var expanded: Set<UsageKey> = []
@@ -57,20 +58,13 @@ struct ReportsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Reports").font(.system(size: 22, weight: .bold)).tracking(-0.3)
-                    .allowsHitTesting(false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 12)
-                    .background(WindowDragArea())
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        filters
-                        summary
-                        table
-                    }
-                    .padding(.horizontal, 28).padding(.top, 4).padding(.bottom, 28)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    filters
+                    summary
+                    table
                 }
+                .padding(.horizontal, 24).padding(.vertical, 20)
             }
             Rectangle().fill(Theme.border).frame(width: 1)
             exportPanel.frame(width: 340).background(Theme.panel)
@@ -179,7 +173,7 @@ struct ReportsView: View {
                 }
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
                 .contextMenu {
-                    Button("Highlight on timeline") { app.focus = s.key; app.screen = .review }
+                    Button("Highlight on timeline") { app.focus = s.key; openWindow(id: "main") }
                 }
             }
         }
@@ -197,11 +191,7 @@ struct ReportsView: View {
 
     private var exportPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Export").font(.system(size: 16, weight: .bold))
-                .allowsHitTesting(false)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 18)
-                .background(WindowDragArea())
+            Text("Export").font(.system(size: 15, weight: .bold)).padding(.top, 18)
             HStack(spacing: 6) {
                 ForEach(ExportFormat.allCases) { f in
                     let on = format == f

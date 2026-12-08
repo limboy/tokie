@@ -130,7 +130,7 @@ struct MenuBarPopoverView: View {
                 stat("Apps", "\(model.usage?.apps.count ?? 0)")
                 stat("Websites", "\(model.usage?.sites.count ?? 0)")
             }
-            let top = Array((model.usage?.items ?? []).prefix(4))
+            let top = Array((model.usage?.apps ?? []).prefix(4))
             if !top.isEmpty {
                 VStack(spacing: 6) {
                     ForEach(top) { s in
@@ -184,7 +184,7 @@ struct MenuBarPopoverView: View {
         VStack(spacing: 2) {
             link("Open Tokie", "⌘O") { actions?.openMainApp(path: nil) }
                 .keyboardShortcut("o")
-            link("Today’s timeline", "") { actions?.openMainApp(path: "open?view=review") }
+            link("This week’s timeline", "") { actions?.openMainApp(path: "open?view=review") }
             link("Settings…", "⌘,") { actions?.openMainApp(path: "open?view=settings") }
                 .keyboardShortcut(",")
             link("Quit TokieHelper", "⌘Q") { actions?.quitHelper() }

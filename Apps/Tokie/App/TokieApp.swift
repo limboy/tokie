@@ -11,20 +11,14 @@ struct TokieApp: App {
         Window("Tokie", id: "main") {
             RootView()
                 .environmentObject(model)
-                .frame(minWidth: 1100, minHeight: 680)
-                .onOpenURL { model.handle(url: $0) }
+                .frame(minWidth: 880, minHeight: 680)
                 .onAppear { appDelegate.model = model }
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1440, height: 880)
+        .defaultSize(width: 1200, height: 880)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Go") {
-                ForEach(AppModel.Screen.allCases) { s in
-                    Button(s.title) { model.screen = s }
-                        .keyboardShortcut(KeyEquivalent(Character(String(s.shortcut))), modifiers: .command)
-                }
-                Divider()
                 Button("Previous Week") { model.reviewDay = Calendar.current.date(byAdding: .day, value: -7, to: model.reviewDay) ?? model.reviewDay }
                     .keyboardShortcut("[", modifiers: .command)
                 Button("Next Week") { model.reviewDay = Calendar.current.date(byAdding: .day, value: 7, to: model.reviewDay) ?? model.reviewDay }
@@ -33,9 +27,40 @@ struct TokieApp: App {
                     .keyboardShortcut("t", modifiers: .command)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { model.screen = .settings }.keyboardShortcut(",", modifiers: .command)
+                OpenSettingsMenuButton()
             }
         }
+
+        Window("Settings", id: "settings") {
+            SettingsWindowRoot()
+                .environmentObject(model)
+                .frame(minWidth: 820, minHeight: 560)
+                .background(Theme.canvas)
+                .foregroundStyle(Theme.ink)
+        }
+        .defaultSize(width: 1000, height: 680)
+    }
+}
+
+private struct OpenSettingsMenuButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Settings…") { openWindow(id: "settings") }
+            .keyboardShortcut(",", modifiers: .command)
+    }
+}
+
+private struct SettingsWindowRoot: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        SettingsView()
+            .onOpenURL { url in model.handle(url: url) { openWindow(id: "settings") } }
+            .alert(item: $model.alert) { a in
+                Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
+            }
     }
 }
 
@@ -55,42 +80,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        if let error = model.loadError {
-            VStack(spacing: 12) {
-                LogoMark(size: 40)
-                Text("Tokie couldn’t open its database").font(.system(size: 16, weight: .bold))
-                Text(error).font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.canvas)
-        } else {
-            HStack(spacing: 0) {
-                SidebarView()
-                Group {
-                    switch model.screen {
-                    case .review: ReviewView()
-                    case .overview: OverviewView()
-                    case .reports: ReportsView()
-                    case .settings: SettingsView()
-                    }
+        Group {
+            if let error = model.loadError {
+                VStack(spacing: 12) {
+                    LogoMark(size: 40)
+                    Text("Tokie couldn’t open its database").font(.system(size: 16, weight: .bold))
+                    Text(error).font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.canvas)
-            }
-            .ignoresSafeArea()
-            .background(WindowConfigurator())
-            .foregroundStyle(Theme.ink)
-            .alert(item: $model.alert) { a in
-                Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
+            } else {
+                ReviewView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.canvas)
+                    .ignoresSafeArea()
+                    .background(WindowConfigurator())
+                    .foregroundStyle(Theme.ink)
+                    .alert(item: $model.alert) { a in
+                        Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
+                    }
             }
         }
+        .onOpenURL { url in model.handle(url: url) { openWindow(id: "settings") } }
     }
 }
 
-/// Insets the hidden-titlebar traffic-light buttons to align with the sidebar logo.
+/// Insets the hidden-titlebar traffic-light buttons to align with the toolbar controls.
 private struct WindowConfigurator: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -164,7 +183,7 @@ private struct WindowConfigurator: NSViewRepresentable {
             guard !window.styleMask.contains(.fullScreen) else { return }
             let leftX: CGFloat = 18
             let spacing: CGFloat = 22
-            let topInset: CGFloat = 16
+            let topInset: CGFloat = 18
             let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
             for (i, type) in types.enumerated() {
                 guard let btn = window.standardWindowButton(type), let sv = btn.superview else { continue }
