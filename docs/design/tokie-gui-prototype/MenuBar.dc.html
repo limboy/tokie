@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Menu bar popover</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font-family:inherit}
+</style>
+</helmet>
+<div style="width:440px; height:660px; box-sizing:border-box; background:#C9CED6; font-family:Inter, system-ui, sans-serif; color:#1D1D1F; position:relative; overflow:hidden">
+  <div style="height:28px; background:rgba(246,246,248,0.92); display:flex; align-items:center; justify-content:flex-end; gap:16px; padding:0 14px; font-size:13px">
+    <span style="display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border-radius:5px; background:rgba(0,0,0,0.1); font-family:'JetBrains Mono', monospace; font-size:12px; font-weight:500">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="{{iconFill}}" stroke="#1D1D1F" stroke-width="1.4"></circle><path d="M7 4v3l2 1.2" fill="none" stroke="{{iconHand}}" stroke-width="1.4" stroke-linecap="round"></path></svg>{{barText}}</span>
+    <span aria-hidden="true">Tue Dec 8  5:50 PM</span>
+  </div>
+
+  <div role="dialog" aria-label="Tokie" style="position:absolute; top:36px; right:14px; width:360px; background:#FFFFFF; border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,0.22), 0 0 0 1px rgba(0,0,0,0.08); padding:14px; box-sizing:border-box; display:flex; flex-direction:column; gap:14px">
+    <div style="display:flex; align-items:center; gap:10px">
+      <span style="width:8px; height:8px; border-radius:4px; background:{{trackDot}}"></span>
+      <div style="flex:1; min-width:0">
+        <div style="font-size:11px; color:#6B6B72">{{trackLabel}}</div>
+        <div style="font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">Cursor · RuleBuilderView.swift</div>
+      </div>
+      <span style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:10px; background:#EEF4FF; color:#1E4FA8; font-size:11px; font-weight:600"><span style="width:7px; height:7px; border-radius:2px; background:#3B82F6"></span>Engineering</span>
+    </div>
+
+    <sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+      <div style="background:#1D1D1F; color:#FFFFFF; border-radius:10px; padding:12px 14px; display:flex; align-items:center; gap:12px">
+        <div style="flex:1; min-width:0"><div style="font-size:12px; color:#C9C9D1">Timer · Tokie · Engineering</div><div style="font-size:14px; font-weight:600">Rule builder live preview</div></div>
+        <span style="font-family:'JetBrains Mono', monospace; font-size:16px">{{clock}}</span>
+        <button type="button" onClick="{{stop}}" aria-label="Stop timer" style="width:34px; height:34px; border-radius:17px; border:none; background:#E03131; cursor:pointer; display:flex; align-items:center; justify-content:center"><span style="width:11px; height:11px; border-radius:2px; background:#FFFFFF"></span></button>
+      </div>
+    </sc-if>
+    <sc-if value="{{stopped}}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex; flex-direction:column; gap:8px">
+        <div style="display:flex; gap:8px">
+          <input aria-label="What are you working on?" placeholder="What are you working on?" style="flex:1; height:36px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px">
+          <button type="button" onClick="{{start}}" style="height:36px; padding:0 14px; border:none; border-radius:8px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; cursor:pointer">Start</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px">
+          <sc-for list="{{recent}}" as="r" hint-placeholder-count="4">
+            <button type="button" onClick="{{start}}" style="display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 9px; border-radius:13px; border:1px solid #E1E1E6; background:#FFFFFF; font-size:11px; cursor:pointer"><span style="width:7px; height:7px; border-radius:2px; background:{{r.c}}"></span>{{r.name}}</button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+    <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; padding:12px; background:#F6F6F8; border-radius:10px">
+      <div><div style="font-size:11px; color:#6B6B72">Today</div><div style="font-size:16px; font-weight:700">7h 50m</div></div>
+      <div><div style="font-size:11px; color:#6B6B72">Logged</div><div style="font-size:16px; font-weight:700">4h 25m</div></div>
+      <div><div style="font-size:11px; color:#6B6B72">Score</div><div style="font-size:16px; font-weight:700; color:#1E6B30">82</div></div>
+    </div>
+    <div style="display:flex; height:8px; border-radius:4px; overflow:hidden; gap:2px" role="img" aria-label="Today by project: Engineering 51%, Acme 22%, Writing 15%, Meetings 12%">
+      <span style="flex:51; background:#3B82F6"></span><span style="flex:22; background:#F08C00"></span><span style="flex:15; background:#9C36B5"></span><span style="flex:12; background:#0CA678"></span>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:6px">
+      <div style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">{{pauseLabel}}</div>
+      <div style="display:flex; gap:6px">
+        <sc-for list="{{pauses}}" as="p" hint-placeholder-count="3">
+          <button type="button" onClick="{{p.pick}}" style="flex:1; height:32px; border-radius:8px; font-size:12px; cursor:pointer; border:{{p.border}}; background:{{p.bg}}; color:{{p.fg}}; font-weight:{{p.fw}}">{{p.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; border-top:1px solid #EDEDF0; padding-top:6px">
+      <a href="Main.dc.html" style="display:flex; justify-content:space-between; padding:8px 4px; font-size:13px; color:#1D1D1F; text-decoration:none">Open Tokie<span style="color:#6B6B72; font-size:12px">⌘O</span></a>
+      <a href="Prompts.dc.html" style="display:flex; justify-content:space-between; padding:8px 4px; font-size:13px; color:#1D1D1F; text-decoration:none">Review 3 suggestions<span style="color:#6B6B72; font-size:12px">3</span></a>
+      <a href="Settings.dc.html" style="display:flex; justify-content:space-between; padding:8px 4px; font-size:13px; color:#1D1D1F; text-decoration:none">Settings…<span style="color:#6B6B72; font-size:12px">⌘,</span></a>
+      <button type="button" style="display:flex; justify-content:space-between; padding:8px 4px; font-size:13px; color:#1D1D1F; border:none; background:none; text-align:left; cursor:pointer">Quit TokieHelper<span style="color:#6B6B72; font-size:12px">⌘Q</span></button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":440,"height":660}}'>
+class Component extends DCLogic {
+  state = { running: true, secs: 45 * 60 + 12, pause: null };
+  componentDidMount() { this.t = setInterval(() => { if (this.state.running) this.setState({ secs: this.state.secs + 1 }); }, 1000); }
+  componentWillUnmount() { clearInterval(this.t); }
+  renderVals() {
+    const s = this.state;
+    const p2 = (n) => String(n).padStart(2, '0');
+    const clock = p2(Math.floor(s.secs / 3600)) + ':' + p2(Math.floor((s.secs % 3600) / 60)) + ':' + p2(s.secs % 60);
+    const paused = !!s.pause;
+    return {
+      running: s.running, stopped: !s.running, clock,
+      barText: s.running ? clock : paused ? 'Paused' : '',
+      iconFill: paused ? '#FFFFFF' : '#1D1D1F', iconHand: paused ? '#1D1D1F' : '#FFFFFF',
+      trackDot: paused ? '#ADB5BD' : '#2F9E44',
+      trackLabel: paused ? 'Tracking paused · ' + s.pause : 'Tracking now',
+      pauseLabel: paused ? 'Paused · tap again to resume' : 'Pause automatic tracking',
+      stop: () => this.setState({ running: false }), start: () => this.setState({ running: true, secs: 0 }),
+      recent: [{ name: 'Engineering', c: '#3B82F6' }, { name: 'Dashboard v3', c: '#F08C00' }, { name: 'Writing', c: '#9C36B5' }, { name: 'Admin & Email', c: '#868E96' }],
+      pauses: ['15 min', '1 hour', 'Until resumed'].map((l) => { const on = s.pause === l;
+        return { label: l, border: on ? '1.5px solid #1D1D1F' : '1px solid #DADADF', bg: on ? '#1D1D1F' : '#FFFFFF', fg: on ? '#FFFFFF' : '#1D1D1F', fw: on ? 600 : 500, pick: () => this.setState({ pause: on ? null : l }) }; })
+    };
+  }
+}
+</script>
+</body>
+</html>

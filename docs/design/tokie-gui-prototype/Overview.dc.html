@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#3B5BDB}a:hover{color:#2B45B0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="font-family:Inter, system-ui, sans-serif; color:#1D1D1F; background:#FFFFFF; min-height:860px; display:flex; flex-wrap:wrap">
+  <dc-import name="Sidebar" active="overview" hint-size="232px,860px"></dc-import>
+  <main style="flex:999 1 760px; min-width:0; padding:20px 28px 32px; box-sizing:border-box; display:flex; flex-direction:column; gap:20px; background:#FAFAFB">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px">
+      <div>
+        <h1 style="margin:0; font-size:22px; font-weight:700; letter-spacing:-0.3px">Overview</h1>
+        <div style="font-size:12px; color:#6B6B72">{{rangeText}} · same totals as the timeline, reports, CLI and MCP</div>
+      </div>
+      <div style="display:flex; gap:10px; margin-left:auto; flex-wrap:wrap">
+        <div role="group" aria-label="Range" style="display:flex; background:#EDEDF0; border-radius:8px; padding:2px">
+          <sc-for list="{{ranges}}" as="r" hint-placeholder-count="3">
+            <button type="button" onClick="{{r.pick}}" style="height:28px; padding:0 12px; border:none; border-radius:6px; font-size:12px; cursor:pointer; background:{{r.bg}}; color:{{r.fg}}; font-weight:{{r.fw}}; box-shadow:{{r.shadow}}">{{r.label}}</button>
+          </sc-for>
+        </div>
+        <a href="Reports.dc.html" style="height:32px; padding:0 14px; display:flex; align-items:center; border-radius:8px; background:#1D1D1F; color:#FFFFFF; font-size:12px; font-weight:600; text-decoration:none">Export…</a>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px">
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:6px">
+        <div style="font-size:12px; color:#6B6B72; font-weight:500">Total tracked</div>
+        <div style="font-size:28px; font-weight:700; letter-spacing:-0.5px">{{k.tracked}}</div>
+        <div style="font-size:12px; color:#4A4A52">Mac activity ∪ time entries</div>
+      </div>
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:6px">
+        <div style="font-size:12px; color:#6B6B72; font-weight:500">Logged time entries</div>
+        <div style="font-size:28px; font-weight:700; letter-spacing:-0.5px">{{k.logged}}</div>
+        <div style="font-size:12px; color:#4A4A52">{{k.loggedPct}}% of tracked time</div>
+      </div>
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:16px; display:flex; gap:14px; align-items:center">
+        <svg width="72" height="72" viewBox="0 0 72 72" role="img" aria-label="Productivity score {{k.score}} of 100">
+          <circle cx="36" cy="36" r="30" fill="none" stroke="#EDEDF0" stroke-width="8"></circle>
+          <circle cx="36" cy="36" r="30" fill="none" stroke="#2F9E44" stroke-width="8" stroke-linecap="round" stroke-dasharray="{{k.dash}} 188.5" transform="rotate(-90 36 36)"></circle>
+          <text x="36" y="41" text-anchor="middle" font-size="18" font-weight="700" fill="#1D1D1F" font-family="Inter, sans-serif">{{k.score}}</text>
+        </svg>
+        <div style="display:flex; flex-direction:column; gap:4px">
+          <div style="font-size:12px; color:#6B6B72; font-weight:500">Productivity</div>
+          <div style="font-size:12px; line-height:17px; color:#4A4A52">Weighted by project rating. {{k.uncat}}% uncategorized, not counted.</div>
+        </div>
+      </div>
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:6px">
+        <div style="font-size:12px; color:#6B6B72; font-weight:500">Billable estimate</div>
+        <div style="font-size:28px; font-weight:700; letter-spacing:-0.5px">{{k.billable}}</div>
+        <div style="font-size:12px; color:#4A4A52">Acme · Client at [YOUR RATE]/h sample $120</div>
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:14px">
+      <section style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:14px">
+        <h2 style="margin:0; font-size:14px; font-weight:700">Projects</h2>
+        <sc-for list="{{projects}}" as="p" hint-placeholder-count="7">
+          <div style="display:grid; grid-template-columns:150px minmax(0, 1fr) 64px; gap:12px; align-items:center; font-size:12px">
+            <div style="display:flex; align-items:center; gap:8px; min-width:0"><span style="width:9px; height:9px; border-radius:3px; background:{{p.c}}; flex:none"></span><span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{p.name}}</span></div>
+            <div style="height:10px; background:#F1F1F3; border-radius:5px"><div style="height:10px; border-radius:5px; width:{{p.pct}}%; background:{{p.c}}"></div></div>
+            <div style="text-align:right; font-family:'JetBrains Mono', monospace; color:#3A3A40">{{p.t}}</div>
+          </div>
+        </sc-for>
+      </section>
+
+      <section style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:14px">
+        <div style="display:flex; justify-content:space-between; align-items:baseline"><h2 style="margin:0; font-size:14px; font-weight:700">Daily trend</h2><span style="font-size:12px; color:#6B6B72">hours per day, by project</span></div>
+        <div style="display:flex; gap:10px; align-items:stretch; height:210px">
+          <div style="display:flex; flex-direction:column; justify-content:space-between; font-size:11px; color:#6B6B72; font-family:'JetBrains Mono', monospace; padding-bottom:22px"><span>10h</span><span>5h</span><span>0</span></div>
+          <sc-for list="{{days}}" as="d" hint-placeholder-count="7">
+            <div style="flex:1; display:flex; flex-direction:column; gap:6px; align-items:stretch">
+              <div style="flex:1; display:flex; flex-direction:column; justify-content:flex-end; gap:2px">
+                <sc-for list="{{d.segs}}" as="sg" hint-placeholder-count="4">
+                  <div style="height:{{sg.h}}px; background:{{sg.c}}; border-radius:2px"></div>
+                </sc-for>
+              </div>
+              <div style="text-align:center; font-size:11px; color:{{d.fg}}; font-weight:{{d.fw}}">{{d.label}}</div>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </div>
+
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:14px">
+      <section style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:12px">
+        <h2 style="margin:0; font-size:14px; font-weight:700">Top apps</h2>
+        <sc-for list="{{apps}}" as="x" hint-placeholder-count="6">
+          <div style="display:flex; flex-direction:column; gap:4px">
+            <div style="display:flex; justify-content:space-between; font-size:12px"><span><strong>{{x.name}}</strong> <span style="color:#6B6B72">· {{x.proj}}</span></span><span style="font-family:'JetBrains Mono', monospace">{{x.t}}</span></div>
+            <div style="height:6px; background:#F1F1F3; border-radius:3px"><div style="height:6px; border-radius:3px; width:{{x.pct}}%; background:{{x.c}}"></div></div>
+          </div>
+        </sc-for>
+      </section>
+      <section style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:12px">
+        <h2 style="margin:0; font-size:14px; font-weight:700">Top domains</h2>
+        <sc-for list="{{domains}}" as="x" hint-placeholder-count="6">
+          <div style="display:flex; flex-direction:column; gap:4px">
+            <div style="display:flex; justify-content:space-between; font-size:12px"><span style="font-family:'JetBrains Mono', monospace">{{x.name}}</span><span style="font-family:'JetBrains Mono', monospace">{{x.t}}</span></div>
+            <div style="height:6px; background:#F1F1F3; border-radius:3px"><div style="height:6px; border-radius:3px; width:{{x.pct}}%; background:{{x.c}}"></div></div>
+          </div>
+        </sc-for>
+        <div style="font-size:11px; color:#6B6B72">Private windows are counted as “Private” and never show a URL.</div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+const PR = [
+  ['eng', 'Tokie · Engineering', '#3B82F6', 1.0],
+  ['acme', 'Acme · Client', '#F08C00', 1.0],
+  ['writing', 'Writing', '#9C36B5', 0.9],
+  ['meet', 'Meetings', '#0CA678', 0.7],
+  ['admin', 'Admin & Email', '#868E96', 0.5],
+  ['leisure', 'Leisure', '#E64980', 0.0],
+  ['none', 'Uncategorized', '#ADB5BD', null]
+];
+const TODAY = { eng: 238, acme: 105, writing: 70, meet: 60, admin: 35, leisure: 20, none: 17 };
+const WEEK = [
+  ['Wed', { eng: 250, acme: 80, writing: 20, meet: 75, admin: 40, leisure: 30, none: 25 }],
+  ['Thu', { eng: 190, acme: 150, writing: 0, meet: 90, admin: 50, leisure: 45, none: 20 }],
+  ['Fri', { eng: 280, acme: 40, writing: 60, meet: 30, admin: 35, leisure: 25, none: 15 }],
+  ['Sat', { eng: 60, acme: 0, writing: 90, meet: 0, admin: 10, leisure: 80, none: 10 }],
+  ['Sun', { eng: 0, acme: 0, writing: 40, meet: 0, admin: 5, leisure: 60, none: 5 }],
+  ['Mon', { eng: 220, acme: 120, writing: 30, meet: 85, admin: 45, leisure: 25, none: 20 }],
+  ['Tue', TODAY]
+];
+const APPS = [['Xcode', 'eng', 0.34], ['Figma', 'acme', 0.17], ['Cursor', 'eng', 0.14], ['iA Writer', 'writing', 0.12], ['Chrome', 'meet', 0.09], ['Mail', 'admin', 0.06]];
+const DOMS = [['linear.app', 'acme', 0.3], ['meet.google.com', 'meet', 0.26], ['developer.apple.com', 'eng', 0.18], ['news.ycombinator.com', 'leisure', 0.12], ['github.com', 'eng', 0.1], ['Private', 'none', 0.04]];
+const dur = (min) => { min = Math.round(min); const h = Math.floor(min / 60), r = min % 60; return h + 'h ' + String(r).padStart(2, '0') + 'm'; };
+
+class Component extends DCLogic {
+  state = { range: '7 days' };
+  renderVals() {
+    const s = this.state;
+    const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+    const mult = s.range === '30 days' ? 4.2 : 1;
+    let tot = {};
+    if (s.range === 'Today') tot = { ...TODAY };
+    else WEEK.forEach(([, d]) => Object.keys(d).forEach((k) => { tot[k] = (tot[k] || 0) + d[k] * mult; }));
+    const all = sum(tot);
+    const max = Math.max(...Object.values(tot));
+    let num = 0, den = 0;
+    PR.forEach(([k, , , w]) => { if (w !== null) { num += tot[k] * w; den += tot[k]; } });
+    const score = Math.round((num / den) * 100);
+    const logged = all * 0.58;
+    const col = Object.fromEntries(PR.map((p) => [p[0], p[2]]));
+    const name = Object.fromEntries(PR.map((p) => [p[0], p[1]]));
+    const appBase = all - tot.leisure - tot.none;
+    const seg = (on) => ({ bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1D1D1F' : '#55555C', fw: on ? 600 : 500, shadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none' });
+    return {
+      rangeText: { Today: 'Tuesday, December 8', '7 days': 'Dec 2 – Dec 8, 2026', '30 days': 'Nov 9 – Dec 8, 2026' }[s.range],
+      ranges: ['Today', '7 days', '30 days'].map((l) => ({ label: l, ...seg(s.range === l), pick: () => this.setState({ range: l }) })),
+      k: { tracked: dur(all), logged: dur(logged), loggedPct: 58, score, dash: (score / 100 * 188.5).toFixed(1), uncat: Math.round(tot.none / all * 100), billable: '$' + Math.round(tot.acme / 60 * 120).toLocaleString('en-US') },
+      projects: PR.map(([k, n, c]) => ({ name: n, c, t: dur(tot[k]), pct: Math.max(1, Math.round(tot[k] / max * 100)) })),
+      days: WEEK.map(([label, d]) => ({ label, fg: label === 'Tue' ? '#1D1D1F' : '#6B6B72', fw: label === 'Tue' ? 700 : 500,
+        segs: PR.map(([k, , c]) => ({ c, h: Math.round(d[k] / 600 * 180) })).filter((x) => x.h > 0).reverse() })),
+      apps: APPS.map(([n, k, f]) => ({ name: n, proj: name[k], c: col[k], t: dur(appBase * f), pct: Math.round(f / APPS[0][2] * 100) })),
+      domains: DOMS.map(([n, k, f]) => ({ name: n, c: col[k], t: dur(all * 0.22 * f), pct: Math.round(f / DOMS[0][2] * 100) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

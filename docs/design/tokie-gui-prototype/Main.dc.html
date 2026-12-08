@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Review timeline</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#3B5BDB}a:hover{color:#2B45B0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="font-family:Inter, system-ui, sans-serif; color:#1D1D1F; background:#FFFFFF; min-height:860px; display:flex; flex-wrap:wrap">
+  <dc-import name="Sidebar" active="review" hint-size="232px,860px"></dc-import>
+
+  <main style="flex:999 1 760px; min-width:0; display:flex; flex-direction:column">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; padding:14px 20px; border-bottom:1px solid #E6E6EA">
+      <div style="display:flex; align-items:center; gap:4px">
+        <button type="button" aria-label="Previous day" style="width:30px; height:30px; border:1px solid #DADADF; background:#FFFFFF; border-radius:7px; cursor:pointer; display:flex; align-items:center; justify-content:center"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#3A3A40" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M7.5 2.5L4 6l3.5 3.5"></path></svg></button>
+        <button type="button" style="height:30px; padding:0 12px; border:1px solid #DADADF; background:#FFFFFF; border-radius:7px; font-size:12px; font-weight:500; cursor:pointer">Today</button>
+        <button type="button" aria-label="Next day" style="width:30px; height:30px; border:1px solid #DADADF; background:#FFFFFF; border-radius:7px; cursor:pointer; display:flex; align-items:center; justify-content:center"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#3A3A40" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5"></path></svg></button>
+      </div>
+      <div>
+        <h1 style="margin:0; font-size:18px; font-weight:700; letter-spacing:-0.2px">Tuesday, December 8</h1>
+        <div style="font-size:12px; color:#6B6B72">{{trackedText}} tracked · {{loggedText}} logged · {{pendingText}}</div>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-left:auto; align-items:center">
+        <div role="group" aria-label="Range" style="display:flex; background:#F1F1F3; border-radius:8px; padding:2px">
+          <sc-for list="{{ranges}}" as="r" hint-placeholder-count="3">
+            <button type="button" onClick="{{r.pick}}" style="height:26px; padding:0 10px; border:none; border-radius:6px; font-size:12px; cursor:pointer; background:{{r.bg}}; color:{{r.fg}}; font-weight:{{r.fw}}; box-shadow:{{r.shadow}}">{{r.label}}</button>
+          </sc-for>
+        </div>
+        <div role="group" aria-label="Zoom" style="display:flex; background:#F1F1F3; border-radius:8px; padding:2px">
+          <sc-for list="{{zooms}}" as="z" hint-placeholder-count="4">
+            <button type="button" onClick="{{z.pick}}" style="height:26px; padding:0 9px; border:none; border-radius:6px; font-size:12px; font-family:'JetBrains Mono', monospace; cursor:pointer; background:{{z.bg}}; color:{{z.fg}}; box-shadow:{{z.shadow}}">{{z.label}}</button>
+          </sc-for>
+        </div>
+        <button type="button" onClick="{{toggleAi}}" style="height:30px; padding:0 12px; border-radius:7px; font-size:12px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; border:1px solid {{aiBorder}}; background:{{aiBg}}; color:{{aiFg}}">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M7 1l1.3 3.7L12 6l-3.7 1.3L7 11 5.7 7.3 2 6l3.7-1.3zM11.5 9.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z"></path></svg>AI fill</button>
+
+        <sc-if value="{{running}}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex; align-items:center; gap:10px; height:30px; padding:0 4px 0 12px; border-radius:15px; background:#1D1D1F; color:#FFFFFF">
+            <span style="width:8px; height:8px; border-radius:4px; background:#FF6B6B"></span>
+            <span style="font-size:12px; max-width:150px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">Rule builder live preview</span>
+            <span style="font-family:'JetBrains Mono', monospace; font-size:12px">{{clock}}</span>
+            <button type="button" onClick="{{stopTimer}}" aria-label="Stop timer" style="width:24px; height:24px; border-radius:12px; border:none; background:#3A3A40; cursor:pointer; display:flex; align-items:center; justify-content:center"><span style="width:8px; height:8px; border-radius:2px; background:#FFFFFF"></span></button>
+          </div>
+        </sc-if>
+        <sc-if value="{{stopped}}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{startTimer}}" style="height:30px; padding:0 14px; border-radius:15px; border:none; background:#1D1D1F; color:#FFFFFF; font-size:12px; font-weight:600; cursor:pointer">Start timer</button>
+        </sc-if>
+      </div>
+    </div>
+
+    <div style="display:flex; flex-wrap:wrap; flex:1; min-height:0">
+      <section aria-label="Timeline" style="flex:999 1 560px; min-width:0; display:flex; flex-direction:column">
+        <div style="display:grid; grid-template-columns:64px repeat(4, minmax(0, 1fr)); border-bottom:1px solid #E6E6EA; font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">
+          <div></div>
+          <div style="padding:10px 8px">Calendar</div>
+          <div style="padding:10px 8px">Mac activity</div>
+          <div style="padding:10px 8px; display:flex; justify-content:space-between; gap:6px"><span>Suggested</span><button type="button" onClick="{{acceptAll}}" style="border:none; background:none; padding:0; font-size:11px; font-weight:600; color:#3B5BDB; cursor:pointer; text-transform:none; letter-spacing:0">Accept all</button></div>
+          <div style="padding:10px 8px">Time entries</div>
+        </div>
+
+        <div style="height:680px; overflow-y:auto; position:relative">
+          <div style="position:relative; height:{{totalH}}px; padding:10px 0 20px">
+            <sc-for list="{{hours}}" as="hr" hint-placeholder-count="10">
+              <div style="position:absolute; left:0; right:0; top:{{hr.top}}px; height:0; border-top:1px solid #EFEFF2">
+                <span style="position:absolute; left:12px; top:-8px; font-size:11px; color:#6B6B72; font-family:'JetBrains Mono', monospace; background:#FFFFFF; padding-right:4px">{{hr.label}}</span>
+              </div>
+            </sc-for>
+            <div style="position:absolute; left:56px; right:0; top:{{nowTop}}px; height:0; border-top:1.5px solid #E03131; z-index:3">
+              <span style="position:absolute; left:-5px; top:-5px; width:9px; height:9px; border-radius:5px; background:#E03131"></span>
+            </div>
+
+            <div style="display:grid; grid-template-columns:64px repeat(4, minmax(0, 1fr)); position:relative">
+              <div></div>
+              <div style="position:relative; height:{{gridH}}px">
+                <sc-for list="{{events}}" as="b" hint-placeholder-count="3">
+                  <button type="button" onClick="{{b.pick}}" style="position:absolute; left:6px; right:6px; top:{{b.top}}px; height:{{b.h}}px; box-sizing:border-box; border-radius:6px; border:{{b.border}}; background:{{b.bg}}; outline:{{b.outline}}; outline-offset:1px; padding:4px 7px; text-align:left; cursor:pointer; overflow:hidden; color:{{b.ink}}; font-size:11px; line-height:14px">
+                    <div style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{b.title}}</div>
+                    <sc-if value="{{b.showSub}}" hint-placeholder-val="{{ true }}"><div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{b.range}}</div></sc-if>
+                  </button>
+                </sc-for>
+              </div>
+              <div style="position:relative; height:{{gridH}}px">
+                <sc-for list="{{acts}}" as="b" hint-placeholder-count="12">
+                  <button type="button" onClick="{{b.pick}}" aria-label="{{b.aria}}" style="position:absolute; left:6px; right:6px; top:{{b.top}}px; height:{{b.h}}px; box-sizing:border-box; border-radius:3px; border:{{b.border}}; background:{{b.bg}}; outline:{{b.outline}}; outline-offset:1px; padding:0 7px; text-align:left; cursor:pointer; overflow:hidden; color:{{b.ink}}; font-size:11px; line-height:14px">
+                    <sc-if value="{{b.showLabel}}" hint-placeholder-val="{{ true }}">
+                      <div style="padding-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis"><strong>{{b.app}}</strong> · {{b.title}}</div>
+                    </sc-if>
+                  </button>
+                </sc-for>
+              </div>
+              <div style="position:relative; height:{{gridH}}px">
+                <sc-for list="{{sugs}}" as="b" hint-placeholder-count="3">
+                  <button type="button" onClick="{{b.pick}}" style="position:absolute; left:6px; right:6px; top:{{b.top}}px; height:{{b.h}}px; box-sizing:border-box; border-radius:8px; border:{{b.border}}; background:{{b.bg}}; outline:{{b.outline}}; outline-offset:1px; padding:6px 8px; text-align:left; cursor:pointer; overflow:hidden; color:{{b.ink}}; font-size:11px; line-height:15px">
+                    <div style="display:flex; gap:4px; align-items:flex-start">
+                      <sc-if value="{{b.ai}}" hint-placeholder-val="{{ true }}"><svg width="11" height="11" viewBox="0 0 14 14" fill="currentColor" style="flex:none; margin-top:2px" aria-hidden="true"><path d="M7 1l1.3 3.7L12 6l-3.7 1.3L7 11 5.7 7.3 2 6l3.7-1.3z"></path></svg></sc-if>
+                      <span style="font-weight:600">{{b.title}}</span>
+                    </div>
+                    <sc-if value="{{b.showSub}}" hint-placeholder-val="{{ true }}"><div style="margin-top:2px">{{b.durText}} · {{b.conf}}% match</div></sc-if>
+                  </button>
+                </sc-for>
+              </div>
+              <div style="position:relative; height:{{gridH}}px">
+                <sc-for list="{{entries}}" as="b" hint-placeholder-count="3">
+                  <button type="button" onClick="{{b.pick}}" style="position:absolute; left:6px; right:6px; top:{{b.top}}px; height:{{b.h}}px; box-sizing:border-box; border-radius:8px; border:{{b.border}}; background:{{b.bg}}; outline:{{b.outline}}; outline-offset:1px; padding:6px 8px; text-align:left; cursor:pointer; overflow:hidden; color:{{b.ink}}; font-size:11px; line-height:15px">
+                    <div style="font-weight:600">{{b.title}}</div>
+                    <sc-if value="{{b.showSub}}" hint-placeholder-val="{{ true }}"><div>{{b.range}} · {{b.durText}}</div></sc-if>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside aria-label="Inspector" style="flex:1 1 300px; max-width:100%; box-sizing:border-box; border-left:1px solid #E6E6EA; background:#FAFAFB; padding:18px; display:flex; flex-direction:column; gap:16px">
+        <div style="display:flex; flex-direction:column; gap:6px">
+          <div style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">{{sel.kindLabel}}</div>
+          <h2 style="margin:0; font-size:16px; line-height:21px; font-weight:700">{{sel.title}}</h2>
+          <div style="font-size:12px; color:#4A4A52; font-family:'JetBrains Mono', monospace">{{sel.range}} · {{sel.durText}}</div>
+          <div style="display:flex; align-items:center; gap:8px; margin-top:4px">
+            <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:12px; background:#FFFFFF; border:1px solid #E1E1E6; font-size:12px; font-weight:500"><span style="width:8px; height:8px; border-radius:3px; background:{{sel.c}}"></span>{{sel.projName}}</span>
+          </div>
+        </div>
+
+        <sc-if value="{{sel.isSuggested}}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex; flex-direction:column; gap:14px">
+            <div style="background:#FFFFFF; border:1px solid #E1E1E6; border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:8px">
+              <div style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#3B5BDB"><svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M7 1l1.3 3.7L12 6l-3.7 1.3L7 11 5.7 7.3 2 6l3.7-1.3z"></path></svg>AI summary · Claude Haiku</div>
+              <div style="font-size:13px; font-weight:600">{{sel.aiTitle}}</div>
+              <div style="font-size:12px; line-height:18px; color:#4A4A52">{{sel.notes}}</div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px">
+              <div style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">Breakdown</div>
+              <sc-for list="{{sel.breakdown}}" as="row" hint-placeholder-count="2">
+                <div style="display:flex; flex-direction:column; gap:4px">
+                  <div style="display:flex; justify-content:space-between; gap:8px; font-size:12px"><span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis"><strong>{{row.app}}</strong> · {{row.what}}</span><span style="font-family:'JetBrains Mono', monospace; color:#4A4A52">{{row.t}}</span></div>
+                  <div style="height:4px; background:#EDEDF0; border-radius:2px"><div style="height:4px; border-radius:2px; width:{{row.pct}}%; background:{{sel.c}}"></div></div>
+                </div>
+              </sc-for>
+            </div>
+            <div style="display:flex; gap:8px">
+              <button type="button" onClick="{{sel.accept}}" style="flex:1; height:34px; border:none; border-radius:8px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; cursor:pointer">Accept as entry</button>
+              <button type="button" style="height:34px; padding:0 12px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:13px; cursor:pointer">Discard</button>
+            </div>
+            <div style="font-size:11px; line-height:16px; color:#6B6B72">Hold ⌥ and click Accept to append the AI notes to an existing entry instead.</div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{sel.isActivity}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex; flex-direction:column; gap:12px">
+            <dl style="margin:0; display:grid; grid-template-columns:72px minmax(0, 1fr); gap:8px 10px; font-size:12px">
+              <dt style="color:#6B6B72">App</dt><dd style="margin:0; font-weight:600">{{sel.app}}</dd>
+              <dt style="color:#6B6B72">Window</dt><dd style="margin:0; overflow-wrap:anywhere">{{sel.window}}</dd>
+              <dt style="color:#6B6B72">Path / URL</dt><dd style="margin:0; overflow-wrap:anywhere; font-family:'JetBrains Mono', monospace; font-size:11px">{{sel.path}}</dd>
+              <dt style="color:#6B6B72">Source</dt><dd style="margin:0">macOS tracker · AX + AppleEvent</dd>
+            </dl>
+            <div style="display:flex; gap:8px">
+              <a href="Projects.dc.html" style="flex:1; height:34px; display:flex; align-items:center; justify-content:center; border-radius:8px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; text-decoration:none">Create rule from this…</a>
+            </div>
+            <div style="font-size:11px; line-height:16px; color:#6B6B72">Or drag the segment onto a project in the sidebar to assign it and lock it from rule recalculation.</div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{sel.isEntry}}" hint-placeholder-val="{{ false }}">
+          <dl style="margin:0; display:grid; grid-template-columns:72px minmax(0, 1fr); gap:8px 10px; font-size:12px">
+            <dt style="color:#6B6B72">Notes</dt><dd style="margin:0; line-height:18px">{{sel.notes}}</dd>
+            <dt style="color:#6B6B72">Source</dt><dd style="margin:0; font-family:'JetBrains Mono', monospace; font-size:11px">{{sel.source}}</dd>
+            <dt style="color:#6B6B72">Billing</dt><dd style="margin:0">{{sel.billing}}</dd>
+          </dl>
+        </sc-if>
+
+        <sc-if value="{{sel.isEvent}}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex; flex-direction:column; gap:10px; font-size:12px; line-height:18px; color:#4A4A52">
+            <div>{{sel.notes}}</div>
+            <button type="button" style="height:34px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:13px; font-weight:500; cursor:pointer">Log event as time entry</button>
+          </div>
+        </sc-if>
+
+        <div style="margin-top:auto; border-top:1px solid #E6E6EA; padding-top:14px; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px">
+          <div><div style="font-size:11px; color:#6B6B72">Tracked</div><div style="font-size:15px; font-weight:700">{{trackedText}}</div></div>
+          <div><div style="font-size:11px; color:#6B6B72">Logged</div><div style="font-size:15px; font-weight:700">{{loggedText}}</div></div>
+          <div><div style="font-size:11px; color:#6B6B72">Productivity</div><div style="font-size:15px; font-weight:700">82</div></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+const P = {
+  eng: { name: 'Tokie · Engineering', c: '#3B82F6', ink: '#1E4FA8' },
+  acme: { name: 'Acme · Client', c: '#F08C00', ink: '#7A4300' },
+  writing: { name: 'Writing', c: '#9C36B5', ink: '#6B2380' },
+  meet: { name: 'Meetings', c: '#0CA678', ink: '#08694C' },
+  admin: { name: 'Admin & Email', c: '#868E96', ink: '#3F454B' },
+  leisure: { name: 'Leisure', c: '#E64980', ink: '#A61E4D' },
+  none: { name: 'Uncategorized', c: '#ADB5BD', ink: '#3F454B' },
+  priv: { name: 'Private', c: '#ADB5BD', ink: '#3F454B' }
+};
+const ACTS = [
+  ['09:00', '09:12', 'Mail', 'Inbox — 14 unread', 'admin', 'message://inbox'],
+  ['09:12', '09:20', 'Slack', '#eng-tokie', 'admin', 'tokie-team.slack.com'],
+  ['09:20', '10:25', 'Xcode', 'ActivityCollector.swift — Tokie', 'eng', '~/Projects/tokie/Packages/TokieTracking/Collection/ActivityCollector.swift'],
+  ['10:25', '10:31', 'Safari', 'AXUIElementSetMessagingTimeout', 'eng', 'developer.apple.com/documentation/applicationservices'],
+  ['10:31', '10:58', 'Xcode', 'SessionBuffer.swift — Tokie', 'eng', '~/Projects/tokie/Packages/TokieTracking/Collection/SessionBuffer.swift'],
+  ['10:58', '11:03', 'Slack', '#acme-design', 'admin', 'tokie-team.slack.com'],
+  ['11:03', '11:30', 'Terminal', 'swift test — TokieCore', 'eng', '~/Projects/tokie'],
+  ['11:30', '12:00', 'Zoom', 'Zoom Meeting', 'meet', 'us.zoom.xos'],
+  ['12:45', '13:05', 'Arc', 'Hacker News', 'leisure', 'news.ycombinator.com'],
+  ['13:05', '14:10', 'Figma', 'Acme — Dashboard v3', 'acme', 'figma.com/design/acme-dashboard-v3'],
+  ['14:10', '14:20', 'Chrome', 'ACME-212 Export filters', 'acme', 'linear.app/acme/issue/ACME-212'],
+  ['14:20', '14:50', 'Figma', 'Acme — Dashboard v3', 'acme', 'figma.com/design/acme-dashboard-v3'],
+  ['14:50', '15:00', 'Mail', 'Re: November invoice', 'admin', 'message://inbox'],
+  ['15:00', '15:30', 'Chrome', 'Meet — Design review', 'meet', 'meet.google.com'],
+  ['15:30', '16:40', 'iA Writer', 'Why local-first time tracking.md', 'writing', '~/Writing/blog/local-first.md'],
+  ['16:40', '16:48', 'Safari', 'Private', 'priv', '— redacted (private window)'],
+  ['16:48', '17:05', 'Preview', 'invoice-acme-nov.pdf', 'none', '~/Downloads/invoice-acme-nov.pdf'],
+  ['17:05', '17:50', 'Cursor', 'RuleBuilderView.swift — tokie', 'eng', '~/Projects/tokie/Apps/Tokie/Features/Projects/RuleBuilderView.swift']
+];
+const EVENTS = [
+  ['ev1', '11:30', '12:00', 'Acme weekly sync', 'meet', 'Work calendar · Zoom · 4 attendees. Matched to the call detected in Zoom.'],
+  ['ev2', '12:00', '13:00', 'Lunch', 'none', 'Personal calendar.'],
+  ['ev3', '15:00', '15:30', 'Design review', 'meet', 'Work calendar · Google Meet · 6 attendees.']
+];
+const ENTRIES = [
+  ['e1', '09:20', '11:30', 'Collector: AX observer + session buffer', 'eng', 'manual_timer', 'Wired AXObserverHub to focused-window and title-change notifications; 30s upsert flush with 900s slicing.', 'Unbilled'],
+  ['e2', '11:30', '12:00', 'Acme weekly sync', 'meet', 'call_prompt', 'Logged from the post-call prompt; title taken from the overlapping calendar event.', 'Billable · unbilled']
+];
+const SUGS = [
+  ['s1', '13:05', '14:50', 'acme', 'Figma · Chrome', 'Acme dashboard v3: layout pass and export filters', 94, 'Reworked the dashboard v3 layout in Figma and checked the export-filter spec in Linear (ACME-212).', [['Figma', 'Acme — Dashboard v3', 95], ['Chrome', 'linear.app — ACME-212', 10]]],
+  ['s2', '15:00', '15:30', 'meet', 'Chrome · meet.google.com', 'Design review', 88, 'Google Meet call matched to the “Design review” calendar event.', [['Chrome', 'meet.google.com', 30]]],
+  ['s3', '15:30', '16:40', 'writing', 'iA Writer', 'Drafted “Why local-first time tracking”', 97, 'Wrote the first draft of the local-first blog post, roughly 1,800 words.', [['iA Writer', 'local-first.md', 70]]]
+];
+const ZOOM = { '5m': 2.4, '15m': 1.6, '30m': 1.15, '1h': 0.8 };
+const toMin = (t) => { const [h, m] = t.split(':').map(Number); return (h - 9) * 60 + m; };
+const clockOf = (min) => { const t = 9 * 60 + Math.round(min); let h = Math.floor(t / 60); const m = t % 60; const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + String(m).padStart(2, '0') + ' ' + ap; };
+const dur = (min) => { min = Math.round(min); const h = Math.floor(min / 60), r = min % 60; return h ? (r ? h + 'h ' + r + 'm' : h + 'h') : r + 'm'; };
+
+class Component extends DCLogic {
+  state = { zoom: '30m', range: 'Day', sel: 's1', ai: true, running: true, secs: 45 * 60 + 12, accepted: {} };
+  componentDidMount() { this.t = setInterval(() => { if (this.state.running) this.setState({ secs: this.state.secs + 1 }); }, 1000); }
+  componentWillUnmount() { clearInterval(this.t); }
+  renderVals() {
+    const s = this.state;
+    const ppm = ZOOM[s.zoom];
+    const pick = (id) => () => this.setState({ sel: id });
+    const outline = (id) => (s.sel === id ? '2px solid #1D1D1F' : 'none');
+    const place = (a, b) => ({ top: Math.round(a * ppm), h: Math.max(3, Math.round((b - a) * ppm) - 2) });
+    const base = (id, a, b, pk) => ({ id, a, b, pk, p: P[pk], ...place(a, b), range: clockOf(a) + ' – ' + clockOf(b), durText: dur(b - a), outline: outline(id), pick: pick(id), showSub: Math.max(3, Math.round((b - a) * ppm) - 2) >= 40 });
+
+    const acts = ACTS.map((r, i) => {
+      const a = toMin(r[0]), b = toMin(r[1]);
+      const o = base('a' + i, a, b, r[4]);
+      const priv = r[4] === 'priv';
+      return { ...o, kind: 'activity', app: r[2], title: r[3], path: r[5], aria: r[2] + ', ' + r[3] + ', ' + o.range,
+        bg: priv ? 'repeating-linear-gradient(135deg, #E9ECEF 0 4px, #F8F9FA 4px 8px)' : o.p.c + '2E',
+        border: '1px solid ' + o.p.c + '66', ink: o.p.ink, showLabel: o.h >= 18 };
+    });
+    const events = EVENTS.map((r) => { const o = base(r[0], toMin(r[1]), toMin(r[2]), r[4]); return { ...o, kind: 'event', title: r[3], notes: r[5], bg: o.p.c + '14', border: '1px solid ' + o.p.c + '55', ink: o.p.ink }; });
+
+    const end = 17 * 60 + 5 - 9 * 60 + s.secs / 60;
+    const entryRows = ENTRIES.map((r) => ({ id: r[0], a: toMin(r[1]), b: toMin(r[2]), pk: r[4], title: r[3], source: r[5], notes: r[6], billing: r[7] }));
+    SUGS.forEach((r) => { if (s.accepted[r[0]]) entryRows.push({ id: r[0], a: toMin(r[1]), b: toMin(r[2]), pk: r[3], title: r[5], source: 'suggested_block · ai_generated', notes: r[7], billing: 'Unbilled' }); });
+    entryRows.push({ id: 'run', a: toMin('17:05'), b: end, pk: 'eng', title: s.running ? 'Rule builder live preview (running)' : 'Rule builder live preview', source: 'manual_timer', notes: 'Started from the menu bar.', billing: 'Unbilled' });
+    const entries = entryRows.map((r) => { const o = base(r.id, r.a, r.b, r.pk); return { ...r, ...o, kind: 'entry', bg: o.p.c + '3D', border: '1px solid ' + o.p.c, ink: o.p.ink }; });
+
+    const sugs = SUGS.filter((r) => !s.accepted[r[0]]).map((r) => {
+      const o = base(r[0], toMin(r[1]), toMin(r[2]), r[3]);
+      const total = r[8].reduce((t, x) => t + x[2], 0);
+      return { ...o, kind: 'suggested', ai: s.ai, title: s.ai ? r[5] : r[4], aiTitle: r[5], conf: r[6], notes: r[7],
+        breakdown: r[8].map((x) => ({ app: x[0], what: x[1], t: dur(x[2]), pct: Math.round((x[2] / total) * 100) })),
+        bg: o.p.c + '10', border: '1.5px dashed ' + o.p.c, ink: o.p.ink,
+        accept: () => this.setState({ accepted: { ...s.accepted, [r[0]]: true }, sel: r[0] }) };
+    });
+
+    const all = [...acts, ...events, ...entries, ...sugs];
+    const cur = all.find((x) => x.id === s.sel) || entries[0];
+    const kindLabel = { activity: 'Mac activity', event: 'Calendar event', entry: 'Time entry', suggested: 'Suggested block' }[cur.kind];
+    const sel = { ...cur, kindLabel, projName: cur.p.name, c: cur.p.c, window: cur.title,
+      isSuggested: cur.kind === 'suggested', isActivity: cur.kind === 'activity', isEntry: cur.kind === 'entry', isEvent: cur.kind === 'event' };
+
+    const tracked = acts.reduce((t, x) => t + (x.b - x.a), 0);
+    const logged = entries.reduce((t, x) => t + (x.b - x.a), 0);
+    const seg = (on) => ({ bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1D1D1F' : '#55555C', fw: on ? 600 : 500, shadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none' });
+    const hh = Math.floor(s.secs / 3600), mm = Math.floor((s.secs % 3600) / 60), ss = s.secs % 60;
+    const hours = []; for (let h = 0; h <= 9; h++) hours.push({ top: 10 + h * 60 * ppm, label: clockOf(h * 60).replace(':00', '') });
+
+    return {
+      ranges: ['Day', '3 Days', 'Week'].map((l) => ({ label: l, ...seg(s.range === l), pick: () => this.setState({ range: l }) })),
+      zooms: ['5m', '15m', '30m', '1h'].map((l) => ({ label: l, ...seg(s.zoom === l), pick: () => this.setState({ zoom: l }) })),
+      toggleAi: () => this.setState({ ai: !s.ai }),
+      aiBg: s.ai ? '#EDF2FF' : '#FFFFFF', aiFg: s.ai ? '#2B45B0' : '#3A3A40', aiBorder: s.ai ? '#BAC8FF' : '#DADADF',
+      running: s.running, stopped: !s.running,
+      stopTimer: () => this.setState({ running: false }), startTimer: () => this.setState({ running: true }),
+      clock: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0'),
+      acceptAll: () => { const acc = { ...s.accepted }; SUGS.forEach((r) => { acc[r[0]] = true; }); this.setState({ accepted: acc }); },
+      totalH: Math.round(540 * ppm) + 30, gridH: Math.round(540 * ppm), nowTop: 10 + Math.round(toMin('17:50') * ppm),
+      hours, acts, events, entries, sugs, sel,
+      trackedText: dur(tracked), loggedText: dur(logged), pendingText: sugs.length + ' suggestions to review'
+    };
+  }
+}
+</script>
+</body>
+</html>

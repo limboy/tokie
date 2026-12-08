@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Reports and export</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#3B5BDB}a:hover{color:#2B45B0}
+button,select,input{font-family:inherit}
+</style>
+</helmet>
+<div style="font-family:Inter, system-ui, sans-serif; color:#1D1D1F; background:#FFFFFF; min-height:860px; display:flex; flex-wrap:wrap">
+  <dc-import name="Sidebar" active="reports" hint-size="232px,860px"></dc-import>
+  <main style="flex:999 1 760px; min-width:0; display:flex; flex-wrap:wrap; background:#FAFAFB">
+    <section style="flex:999 1 560px; min-width:0; padding:20px 24px 28px; box-sizing:border-box; display:flex; flex-direction:column; gap:16px">
+      <h1 style="margin:0; font-size:22px; font-weight:700; letter-spacing:-0.3px">Reports</h1>
+
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center">
+        <select aria-label="Date range" style="height:32px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px; background:#FFFFFF"><option>Dec 2 – Dec 8, 2026</option><option>This month</option><option>Last month</option><option>Custom…</option></select>
+        <select aria-label="Device" style="height:32px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px; background:#FFFFFF"><option>All devices</option><option>This Mac</option><option>iPhone (Screen Time)</option></select>
+        <div role="group" aria-label="Billing status" style="display:flex; background:#EDEDF0; border-radius:8px; padding:2px">
+          <sc-for list="{{bills}}" as="b" hint-placeholder-count="4">
+            <button type="button" onClick="{{b.pick}}" style="height:28px; padding:0 10px; border:none; border-radius:6px; font-size:12px; cursor:pointer; background:{{b.bg}}; color:{{b.fg}}; font-weight:{{b.fw}}; box-shadow:{{b.shadow}}">{{b.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px" role="group" aria-label="Projects">
+        <sc-for list="{{chips}}" as="c" hint-placeholder-count="6">
+          <button type="button" onClick="{{c.pick}}" style="display:flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:14px; font-size:12px; cursor:pointer; border:{{c.border}}; background:{{c.bg}}; color:#1D1D1F; opacity:{{c.op}}"><span style="width:8px; height:8px; border-radius:3px; background:{{c.c}}"></span>{{c.name}}</button>
+        </sc-for>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px">
+        <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:10px; padding:12px 14px"><div style="font-size:11px; color:#6B6B72">Entries</div><div style="font-size:20px; font-weight:700">{{sum.n}}</div></div>
+        <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:10px; padding:12px 14px"><div style="font-size:11px; color:#6B6B72">Duration</div><div style="font-size:20px; font-weight:700">{{sum.dur}}</div></div>
+        <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:10px; padding:12px 14px"><div style="font-size:11px; color:#6B6B72">Billable amount</div><div style="font-size:20px; font-weight:700">{{sum.amount}}</div></div>
+      </div>
+
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; overflow-x:auto">
+        <table style="width:100%; min-width:640px; border-collapse:collapse; font-size:12px">
+          <thead>
+            <tr style="text-align:left; color:#6B6B72; font-size:11px; text-transform:uppercase; letter-spacing:0.5px">
+              <th style="padding:10px 14px; font-weight:600; border-bottom:1px solid #E6E6EA">Date</th>
+              <th style="padding:10px 14px; font-weight:600; border-bottom:1px solid #E6E6EA">Entry</th>
+              <th style="padding:10px 14px; font-weight:600; border-bottom:1px solid #E6E6EA">Project</th>
+              <th style="padding:10px 14px; font-weight:600; border-bottom:1px solid #E6E6EA">Status</th>
+              <th style="padding:10px 14px; font-weight:600; border-bottom:1px solid #E6E6EA; text-align:right">Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+              <tr>
+                <td style="padding:9px 14px; border-bottom:1px solid #F1F1F3; font-family:'JetBrains Mono', monospace; color:#4A4A52; white-space:nowrap">{{r.date}}</td>
+                <td style="padding:9px 14px; border-bottom:1px solid #F1F1F3; font-weight:500">{{r.title}}</td>
+                <td style="padding:9px 14px; border-bottom:1px solid #F1F1F3; white-space:nowrap"><span style="display:inline-block; width:8px; height:8px; border-radius:3px; background:{{r.c}}; margin-right:6px"></span>{{r.proj}}</td>
+                <td style="padding:9px 14px; border-bottom:1px solid #F1F1F3"><span style="padding:2px 8px; border-radius:10px; font-size:11px; background:{{r.sbg}}; color:{{r.sfg}}">{{r.status}}</span></td>
+                <td style="padding:9px 14px; border-bottom:1px solid #F1F1F3; text-align:right; font-family:'JetBrains Mono', monospace">{{r.dur}}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside aria-label="Export" style="flex:1 1 320px; max-width:100%; box-sizing:border-box; border-left:1px solid #E6E6EA; background:#FFFFFF; padding:20px; display:flex; flex-direction:column; gap:14px">
+      <h2 style="margin:0; font-size:16px; font-weight:700">Export</h2>
+      <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px" role="group" aria-label="Format">
+        <sc-for list="{{formats}}" as="f" hint-placeholder-count="5">
+          <button type="button" onClick="{{f.pick}}" style="height:34px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; border:{{f.border}}; background:{{f.bg}}; color:{{f.fg}}">{{f.label}}</button>
+        </sc-for>
+      </div>
+      <fieldset style="border:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; font-size:13px">
+        <legend style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px">Include</legend>
+        <label style="display:flex; gap:8px; align-items:center"><input type="checkbox" checked="{{ true }}">Time entries</label>
+        <label style="display:flex; gap:8px; align-items:center"><input type="checkbox">Raw app activity</label>
+        <label style="display:flex; gap:8px; align-items:center"><input type="checkbox" checked="{{ true }}">Group by project</label>
+        <label style="display:flex; gap:8px; align-items:center"><input type="checkbox">Strip window titles</label>
+      </fieldset>
+      <div style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">Preview</div>
+      <pre style="margin:0; flex:1; min-height:220px; background:#1D1D1F; color:#E9E9EE; border-radius:10px; padding:14px; font-family:'JetBrains Mono', monospace; font-size:11px; line-height:17px; white-space:pre-wrap; overflow:auto">{{preview}}</pre>
+      <button type="button" style="height:38px; border:none; border-radius:9px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; cursor:pointer">Export {{fmt}}…</button>
+      <div style="font-size:11px; line-height:16px; color:#6B6B72">Same as <span style="font-family:'JetBrains Mono', monospace">tokie export --format {{fmtLower}}</span></div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+const PJ = { eng: ['Tokie · Engineering', '#3B82F6', 0], acme: ['Acme · Client', '#F08C00', 120], writing: ['Writing', '#9C36B5', 0], meet: ['Meetings', '#0CA678', 0], admin: ['Admin & Email', '#868E96', 0] };
+const ROWS = [
+  ['Dec 8', 'Rule builder live preview', 'eng', 'non_billable', 45],
+  ['Dec 8', 'Acme dashboard v3: layout pass', 'acme', 'unbilled', 105],
+  ['Dec 8', 'Acme weekly sync', 'meet', 'unbilled', 30],
+  ['Dec 8', 'Collector: AX observer + session buffer', 'eng', 'non_billable', 130],
+  ['Dec 7', 'Acme support: export bug ACME-209', 'acme', 'unbilled', 75],
+  ['Dec 7', 'BlockClusterer gap tolerance', 'eng', 'non_billable', 160],
+  ['Dec 4', 'Acme dashboard v3: kickoff', 'acme', 'billed', 90],
+  ['Dec 4', 'Drafted release notes', 'writing', 'non_billable', 40],
+  ['Dec 3', 'Acme dashboard v3: wireframes', 'acme', 'billed', 150],
+  ['Dec 2', 'Inbox zero + invoices', 'admin', 'non_billable', 35]
+];
+const ST = { unbilled: ['Unbilled', '#FFF4E6', '#8A4B00'], billed: ['Billed', '#EBFBEE', '#1E6B30'], non_billable: ['Non-billable', '#F1F1F3', '#4A4A52'] };
+const dur = (m) => Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
+
+class Component extends DCLogic {
+  state = { bill: 'All', off: {}, fmt: 'Markdown' };
+  renderVals() {
+    const s = this.state;
+    const seg = (on) => ({ bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1D1D1F' : '#55555C', fw: on ? 600 : 500, shadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none' });
+    const billKey = { All: null, Unbilled: 'unbilled', Billed: 'billed', 'Non-billable': 'non_billable' }[s.bill];
+    const rows = ROWS.filter((r) => !s.off[r[2]] && (!billKey || r[3] === billKey));
+    const total = rows.reduce((t, r) => t + r[4], 0);
+    const amount = rows.reduce((t, r) => t + (r[4] / 60) * PJ[r[2]][2], 0);
+    const byProj = {};
+    rows.forEach((r) => { byProj[r[2]] = (byProj[r[2]] || 0) + r[4]; });
+    let preview = '';
+    if (s.fmt === 'Markdown') {
+      preview = '## Week of Dec 2 – Dec 8, 2026\n\n**Total:** ' + dur(total) + '\n\n' + Object.entries(byProj).map(([k, m]) => '### ' + PJ[k][0] + ' — ' + dur(m) + '\n' + rows.filter((r) => r[2] === k).map((r) => '- ' + r[1] + ' (' + dur(r[4]) + ')').join('\n')).join('\n\n');
+    } else if (s.fmt === 'CSV') {
+      preview = 'date,title,project,billing_status,duration_min\n' + rows.map((r) => '2026-12-0' + r[0].slice(-1) + ',"' + r[1] + '",' + PJ[r[2]][0] + ',' + r[3] + ',' + r[4]).join('\n');
+    } else if (s.fmt === 'JSON') {
+      preview = JSON.stringify(rows.slice(0, 3).map((r) => ({ date: '2026-12-0' + r[0].slice(-1), title: r[1], project: PJ[r[2]][0], billing_status: r[3], duration_min: r[4] })), null, 2) + '\n…';
+    } else {
+      preview = s.fmt + ' export\n\nCover page with logo, summary table by project and billing status, then one row per entry.\n\nTotals match the CSV export exactly.';
+    }
+    return {
+      bills: ['All', 'Unbilled', 'Billed', 'Non-billable'].map((l) => ({ label: l, ...seg(s.bill === l), pick: () => this.setState({ bill: l }) })),
+      chips: Object.entries(PJ).map(([k, p]) => ({ name: p[0], c: p[1], op: s.off[k] ? 0.45 : 1, border: s.off[k] ? '1px dashed #CFCFD6' : '1px solid #DADADF', bg: s.off[k] ? 'transparent' : '#FFFFFF', pick: () => this.setState({ off: { ...s.off, [k]: !s.off[k] } }) })),
+      sum: { n: rows.length, dur: dur(total), amount: '$' + Math.round(amount).toLocaleString('en-US') },
+      rows: rows.map((r) => ({ date: r[0], title: r[1], proj: PJ[r[2]][0], c: PJ[r[2]][1], status: ST[r[3]][0], sbg: ST[r[3]][1], sfg: ST[r[3]][2], dur: dur(r[4]) })),
+      formats: ['CSV', 'JSON', 'Markdown', 'PDF', 'XLSX'].map((f) => ({ label: f, border: s.fmt === f ? '1.5px solid #1D1D1F' : '1px solid #DADADF', bg: s.fmt === f ? '#1D1D1F' : '#FFFFFF', fg: s.fmt === f ? '#FFFFFF' : '#1D1D1F', pick: () => this.setState({ fmt: f }) })),
+      fmt: s.fmt, fmtLower: s.fmt.toLowerCase(), preview
+    };
+  }
+}
+</script>
+</body>
+</html>

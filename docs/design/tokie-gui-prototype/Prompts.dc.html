@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Idle and post-call panels</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input,select{font-family:inherit}
+</style>
+</helmet>
+<div style="width:1120px; height:520px; box-sizing:border-box; background:#C9CED6; font-family:Inter, system-ui, sans-serif; color:#1D1D1F; padding:56px 48px; display:flex; gap:48px; align-items:flex-start; justify-content:center">
+
+  <section aria-label="Idle return panel" style="width:480px; background:#FFFFFF; border-radius:14px; box-shadow:0 16px 48px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.08); padding:20px; box-sizing:border-box; display:flex; flex-direction:column; gap:16px">
+    <div style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">Idle return · floating panel</div>
+    <sc-if value="{{idleOpen}}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; flex-direction:column; gap:16px">
+        <div>
+          <h2 style="margin:0; font-size:18px; font-weight:700">Welcome back. You were away 33 min.</h2>
+          <div style="font-size:13px; color:#4A4A52; margin-top:4px; font-family:'JetBrains Mono', monospace">12:12 PM – 12:45 PM</div>
+        </div>
+        <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#6B6B72">What were you doing?<input value="{{idleTitle}}" onChange="{{onIdleTitle}}" placeholder="e.g. Whiteboard session" style="height:36px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:14px; color:#1D1D1F"></label>
+        <div style="display:flex; flex-wrap:wrap; gap:6px" role="group" aria-label="Project">
+          <sc-for list="{{idleProjects}}" as="p" hint-placeholder-count="4">
+            <button type="button" onClick="{{p.pick}}" style="display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 11px; border-radius:15px; font-size:12px; cursor:pointer; border:{{p.border}}; background:{{p.bg}}; font-weight:{{p.fw}}; color:#1D1D1F"><span style="width:8px; height:8px; border-radius:3px; background:{{p.c}}"></span>{{p.name}}</button>
+          </sc-for>
+        </div>
+        <div style="display:flex; gap:8px">
+          <button type="button" onClick="{{logIdle}}" style="flex:1; height:38px; border:none; border-radius:9px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; cursor:pointer">Log as time entry</button>
+          <button type="button" onClick="{{discardIdle}}" style="height:38px; padding:0 16px; border:1px solid #DADADF; border-radius:9px; background:#FFFFFF; font-size:13px; cursor:pointer">Discard idle time</button>
+        </div>
+        <div style="font-size:11px; color:#6B6B72; line-height:16px">Shown over full-screen apps without switching Spaces. Never shown while a timer or call is running.</div>
+      </div>
+    </sc-if>
+    <sc-if value="{{idleDone}}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex; flex-direction:column; gap:12px; padding:8px 0">
+        <div style="font-size:16px; font-weight:700">{{idleResult}}</div>
+        <button type="button" onClick="{{resetIdle}}" style="align-self:flex-start; height:32px; padding:0 12px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:12px; cursor:pointer">Undo</button>
+      </div>
+    </sc-if>
+  </section>
+
+  <section aria-label="Post-call panel" style="width:480px; background:#FFFFFF; border-radius:14px; box-shadow:0 16px 48px rgba(0,0,0,0.24), 0 0 0 1px rgba(0,0,0,0.08); padding:20px; box-sizing:border-box; display:flex; flex-direction:column; gap:16px">
+    <div style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">After a call · opened from notification</div>
+    <sc-if value="{{callOpen}}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; flex-direction:column; gap:16px">
+        <div style="display:flex; gap:12px; align-items:flex-start">
+          <div style="width:40px; height:40px; border-radius:10px; background:#E6FCF5; display:flex; align-items:center; justify-content:center; flex:none"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#08694C" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="10" height="10" rx="2"></rect><path d="M12.5 9l5-3v8l-5-3z"></path></svg></div>
+          <div>
+            <h2 style="margin:0; font-size:18px; font-weight:700">Zoom call ended · 32 min</h2>
+            <div style="font-size:13px; color:#4A4A52; margin-top:4px; font-family:'JetBrains Mono', monospace">11:28 AM – 12:00 PM</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; padding:10px 12px; background:#F6F6F8; border-radius:10px; font-size:12px">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#4A4A52" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"></rect><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"></path></svg>
+          <span style="flex:1">Matched calendar event <strong>Acme weekly sync</strong> · 11:30–12:00</span>
+        </div>
+        <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#6B6B72">Title<input value="{{callTitle}}" onChange="{{onCallTitle}}" style="height:36px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:14px; color:#1D1D1F"></label>
+        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px">
+          <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#6B6B72">Project<select style="height:36px; border:1px solid #DADADF; border-radius:8px; padding:0 8px; font-size:13px; background:#FFFFFF; color:#1D1D1F"><option>Meetings</option><option>Acme · Client</option><option>Tokie · Engineering</option></select></label>
+          <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#6B6B72">Billing<select style="height:36px; border:1px solid #DADADF; border-radius:8px; padding:0 8px; font-size:13px; background:#FFFFFF; color:#1D1D1F"><option>Billable · unbilled</option><option>Non-billable</option></select></label>
+        </div>
+        <div style="display:flex; gap:8px">
+          <button type="button" onClick="{{logCall}}" style="flex:1; height:38px; border:none; border-radius:9px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; cursor:pointer">Save time entry</button>
+          <button type="button" onClick="{{skipCall}}" style="height:38px; padding:0 16px; border:1px solid #DADADF; border-radius:9px; background:#FFFFFF; font-size:13px; cursor:pointer">Not a work call</button>
+        </div>
+      </div>
+    </sc-if>
+    <sc-if value="{{callDone}}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex; flex-direction:column; gap:12px; padding:8px 0">
+        <div style="font-size:16px; font-weight:700">{{callResult}}</div>
+        <button type="button" onClick="{{resetCall}}" style="align-self:flex-start; height:32px; padding:0 12px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:12px; cursor:pointer">Undo</button>
+      </div>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":520}}'>
+const PJ = [['Meetings', '#0CA678'], ['Acme · Client', '#F08C00'], ['Engineering', '#3B82F6'], ['Personal', '#E64980']];
+class Component extends DCLogic {
+  state = { idle: null, idleTitle: 'Whiteboard: rule engine edge cases', idleProj: 'Engineering', call: null, callTitle: 'Acme weekly sync' };
+  renderVals() {
+    const s = this.state;
+    return {
+      idleOpen: !s.idle, idleDone: !!s.idle,
+      idleResult: s.idle === 'log' ? 'Logged 33 min to ' + s.idleProj + '.' : 'Idle time discarded. It will not count as work.',
+      idleTitle: s.idleTitle, onIdleTitle: (e) => this.setState({ idleTitle: e.target.value }),
+      idleProjects: PJ.map(([n, c]) => { const on = s.idleProj === n; return { name: n, c, border: on ? '1.5px solid #1D1D1F' : '1px solid #E1E1E6', bg: on ? '#F1F1F3' : '#FFFFFF', fw: on ? 600 : 500, pick: () => this.setState({ idleProj: n }) }; }),
+      logIdle: () => this.setState({ idle: 'log' }), discardIdle: () => this.setState({ idle: 'discard' }), resetIdle: () => this.setState({ idle: null }),
+      callOpen: !s.call, callDone: !!s.call,
+      callResult: s.call === 'log' ? 'Saved “' + s.callTitle + '” · 32 min.' : 'Dismissed. Tokie will not ask about this call again.',
+      callTitle: s.callTitle, onCallTitle: (e) => this.setState({ callTitle: e.target.value }),
+      logCall: () => this.setState({ call: 'log' }), skipCall: () => this.setState({ call: 'skip' }), resetCall: () => this.setState({ call: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

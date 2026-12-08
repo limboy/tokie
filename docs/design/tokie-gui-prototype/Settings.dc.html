@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Settings and permissions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#3B5BDB}a:hover{color:#2B45B0}
+button,select,input{font-family:inherit}
+</style>
+</helmet>
+<div style="font-family:Inter, system-ui, sans-serif; color:#1D1D1F; background:#FFFFFF; min-height:860px; display:flex; flex-wrap:wrap">
+  <dc-import name="Sidebar" active="settings" hint-size="232px,860px"></dc-import>
+  <main style="flex:999 1 760px; min-width:0; padding:20px 28px 32px; box-sizing:border-box; display:flex; flex-direction:column; gap:18px; background:#FAFAFB">
+    <h1 style="margin:0; font-size:22px; font-weight:700; letter-spacing:-0.3px">Settings</h1>
+    <div role="tablist" aria-label="Settings sections" style="display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid #E6E6EA">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+        <button type="button" role="tab" onClick="{{t.pick}}" style="height:36px; padding:0 14px; border:none; background:none; cursor:pointer; font-size:13px; color:{{t.fg}}; font-weight:{{t.fw}}; box-shadow:{{t.line}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{is.perm}}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; flex-direction:column; gap:14px; max-width:880px">
+        <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:14px 16px">
+          <span style="width:10px; height:10px; border-radius:5px; background:#2F9E44"></span>
+          <div style="flex:1; min-width:240px"><div style="font-size:13px; font-weight:600">TokieHelper is running</div><div style="font-size:12px; color:#6B6B72">Permissions belong to TokieHelper, so that is the name you will see in System Settings.</div></div>
+          <button type="button" style="height:32px; padding:0 12px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:12px; cursor:pointer">Re-check</button>
+        </div>
+        <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px">
+          <sc-for list="{{perms}}" as="p" hint-placeholder-count="6">
+            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 16px; border-bottom:1px solid #F1F1F3">
+              <span style="display:inline-flex; align-items:center; gap:6px; width:116px; font-size:12px; font-weight:600; color:{{p.ink}}"><span style="width:9px; height:9px; border-radius:5px; background:{{p.dot}}"></span>{{p.state}}</span>
+              <div style="flex:1; min-width:260px; display:flex; flex-direction:column; gap:3px">
+                <div style="font-size:13px; font-weight:600">{{p.name}} <span style="font-weight:400; color:#6B6B72">· {{p.need}}</span></div>
+                <div style="font-size:12px; color:#4A4A52; line-height:17px">{{p.why}}</div>
+              </div>
+              <button type="button" style="height:30px; padding:0 12px; border-radius:7px; font-size:12px; font-weight:600; cursor:pointer; border:{{p.btnBorder}}; background:{{p.btnBg}}; color:{{p.btnFg}}">{{p.action}}</button>
+            </div>
+          </sc-for>
+          <div style="padding:12px 16px 16px 144px; display:flex; flex-wrap:wrap; gap:8px">
+            <sc-for list="{{browsers}}" as="b" hint-placeholder-count="5">
+              <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:12px; border:1px solid #E1E1E6; font-size:12px"><span style="width:7px; height:7px; border-radius:4px; background:{{b.dot}}"></span>{{b.name}} · {{b.state}}</span>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{is.track}}" hint-placeholder-val="{{ false }}">
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:6px 18px; max-width:880px">
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 0; border-bottom:1px solid #F1F1F3">
+          <label for="idle" style="flex:1; min-width:240px"><div style="font-size:13px; font-weight:600">Idle threshold · {{idle}} min</div><div style="font-size:12px; color:#6B6B72">Never fires while a timer runs, during calls, or while video keeps the display awake.</div></label>
+          <input id="idle" type="range" min="1" max="30" value="{{idle}}" onChange="{{onIdle}}" style="width:220px; accent-color:#1D1D1F">
+        </div>
+        <sc-for list="{{toggles}}" as="t" hint-placeholder-count="4">
+          <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 0; border-bottom:1px solid #F1F1F3">
+            <div style="flex:1; min-width:240px"><div style="font-size:13px; font-weight:600">{{t.name}}</div><div style="font-size:12px; color:#6B6B72">{{t.desc}}</div></div>
+            <button type="button" role="switch" aria-checked="{{t.on}}" aria-label="{{t.name}}" onClick="{{t.flip}}" style="width:44px; height:26px; border-radius:13px; border:none; cursor:pointer; padding:3px; display:flex; justify-content:{{t.just}}; background:{{t.bg}}"><span style="width:20px; height:20px; border-radius:10px; background:#FFFFFF; box-shadow:0 1px 2px rgba(0,0,0,0.25)"></span></button>
+          </div>
+        </sc-for>
+        <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 0">
+          <label for="ret" style="flex:1; min-width:240px"><div style="font-size:13px; font-weight:600">Keep raw app activity</div><div style="font-size:12px; color:#6B6B72">Time entries are never deleted. Expired titles and URLs are removed from disk.</div></label>
+          <select id="ret" style="height:32px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px; background:#FFFFFF"><option>Forever</option><option>1 year</option><option>90 days</option></select>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{is.ai}}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex; flex-wrap:wrap; gap:16px; max-width:1100px">
+        <div style="flex:1 1 380px; background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:14px">
+          <h2 style="margin:0; font-size:14px; font-weight:700">AI summaries · bring your own key</h2>
+          <div role="group" aria-label="Provider" style="display:flex; background:#EDEDF0; border-radius:8px; padding:2px; align-self:flex-start">
+            <sc-for list="{{providers}}" as="p" hint-placeholder-count="3">
+              <button type="button" onClick="{{p.pick}}" style="height:28px; padding:0 12px; border:none; border-radius:6px; font-size:12px; cursor:pointer; background:{{p.bg}}; color:{{p.fg}}; font-weight:{{p.fw}}; box-shadow:{{p.shadow}}">{{p.label}}</button>
+            </sc-for>
+          </div>
+          <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#6B6B72">{{prov.field}}<input value="{{prov.value}}" style="height:34px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px; font-family:'JetBrains Mono', monospace; color:#1D1D1F"></label>
+          <label style="display:flex; flex-direction:column; gap:6px; font-size:12px; color:#6B6B72">Model<input value="{{prov.model}}" style="height:34px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px; font-family:'JetBrains Mono', monospace; color:#1D1D1F"></label>
+          <div style="font-size:12px; color:#4A4A52">{{prov.note}}</div>
+          <label style="display:flex; gap:8px; align-items:center; font-size:13px"><input type="checkbox" checked="{{strict}}" onChange="{{onStrict}}">Strict mode: send only app names and domains, no window titles</label>
+          <button type="button" style="align-self:flex-start; height:32px; padding:0 14px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:12px; font-weight:600; cursor:pointer">Test connection</button>
+        </div>
+        <div style="flex:1 1 380px; background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:10px">
+          <h2 style="margin:0; font-size:14px; font-weight:700">What gets sent · redaction preview</h2>
+          <pre style="margin:0; background:#1D1D1F; color:#E9E9EE; border-radius:10px; padding:14px; font-family:'JetBrains Mono', monospace; font-size:11px; line-height:17px; white-space:pre-wrap">{{redacted}}</pre>
+          <div style="font-size:12px; color:#6B6B72; line-height:17px">Query strings, fragments and your home folder are always stripped. Excluded and private activity never leaves this Mac.</div>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{is.cli}}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex; flex-wrap:wrap; gap:16px; max-width:1100px">
+        <div style="flex:1 1 380px; background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:12px">
+          <h2 style="margin:0; font-size:14px; font-weight:700">Command-line tool</h2>
+          <div style="font-size:12px; color:#4A4A52">Installed at <span style="font-family:'JetBrains Mono', monospace">~/.local/bin/tokie</span></div>
+          <pre style="margin:0; background:#1D1D1F; color:#E9E9EE; border-radius:10px; padding:14px; font-family:'JetBrains Mono', monospace; font-size:11px; line-height:17px; white-space:pre-wrap">$ tokie status
+Tracking · Cursor — RuleBuilderView.swift
+Timer: Rule builder live preview 00:45:12
+$ tokie summary --today
+7h 50m tracked · 4h 25m logged · score 82</pre>
+          <button type="button" style="align-self:flex-start; height:32px; padding:0 14px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:12px; font-weight:600; cursor:pointer">Reinstall CLI link</button>
+        </div>
+        <div style="flex:1 1 380px; background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:12px">
+          <h2 style="margin:0; font-size:14px; font-weight:700">Local MCP server</h2>
+          <div style="font-size:12px; color:#4A4A52; line-height:17px">Add Tokie to Claude Code, Claude Desktop, Cursor or Codex. Runs over stdio; nothing goes through a cloud relay.</div>
+          <pre style="margin:0; background:#F6F6F8; border:1px solid #E6E6EA; border-radius:10px; padding:12px; font-family:'JetBrains Mono', monospace; font-size:11px; line-height:17px; white-space:pre-wrap">claude mcp add tokie -- tokie mcp</pre>
+          <div style="display:flex; align-items:center; gap:12px; padding-top:4px">
+            <div style="flex:1"><div style="font-size:13px; font-weight:600">HTTP mode on 127.0.0.1:24680</div><div style="font-size:12px; color:#6B6B72">Needs a bearer token. Read-only unless write tools are enabled.</div></div>
+            <button type="button" role="switch" aria-checked="{{http}}" aria-label="HTTP mode" onClick="{{flipHttp}}" style="width:44px; height:26px; border-radius:13px; border:none; cursor:pointer; padding:3px; display:flex; justify-content:{{httpJust}}; background:{{httpBg}}"><span style="width:20px; height:20px; border-radius:10px; background:#FFFFFF; box-shadow:0 1px 2px rgba(0,0,0,0.25)"></span></button>
+          </div>
+          <sc-if value="{{http}}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex; gap:8px; align-items:center"><input aria-label="Token" value="tk_••••••••••••••••3f9a" style="flex:1; height:32px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-family:'JetBrains Mono', monospace; font-size:12px"><button type="button" style="height:32px; padding:0 12px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:12px; cursor:pointer">Rotate</button></div>
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+const ST = { ok: ['Granted', '#2F9E44', '#1E6B30'], warn: ['Needs attention', '#F59F00', '#8A5A00'], off: ['Not granted', '#E03131', '#A51D1D'], opt: ['Optional · off', '#ADB5BD', '#4A4A52'] };
+const PERMS = [
+  ['Accessibility', 'Required', 'Reads window titles and document paths, and the Firefox address bar.', 'ok', 'Open System Settings'],
+  ['Automation', 'Per browser', 'Reads the active tab URL and title. Never prompts while tracking.', 'warn', 'Authorize Arc'],
+  ['Notifications', 'Required', 'Post-call and idle prompts.', 'ok', 'Open System Settings'],
+  ['Calendar', 'Recommended', 'Shows meetings on the timeline and names logged calls.', 'ok', 'Choose calendars'],
+  ['Screen Recording', 'Optional', 'Fallback for apps that hide window titles, such as Premiere Pro.', 'opt', 'Enable'],
+  ['Full Disk Access', 'Optional', 'Imports iPhone and iPad Screen Time.', 'off', 'Open System Settings']
+];
+const PROV = {
+  Anthropic: { field: 'API key (stored in Keychain)', value: 'sk-ant-••••••••••••••••Q2xd', model: 'claude-haiku-5-5', note: 'Cloud. Each summary sends about 1 KB of redacted text.' },
+  OpenAI: { field: 'API key (stored in Keychain)', value: 'sk-••••••••••••••••a81c', model: 'gpt-4.1-mini', note: 'Cloud. Each summary sends about 1 KB of redacted text.' },
+  'Local (Ollama)': { field: 'OpenAI-compatible endpoint', value: 'http://127.0.0.1:11434/v1', model: 'llama3.1:8b', note: 'Fully offline. Nothing leaves this Mac.' }
+};
+
+class Component extends DCLogic {
+  state = { tab: 'Permissions', idle: 5, tg: { call: true, ff: false, st: false, private: true }, prov: 'Anthropic', strict: false, http: false };
+  renderVals() {
+    const s = this.state;
+    const seg = (on) => ({ bg: on ? '#FFFFFF' : 'transparent', fg: on ? '#1D1D1F' : '#55555C', fw: on ? 600 : 500, shadow: on ? '0 1px 2px rgba(0,0,0,0.12)' : 'none' });
+    const TG = [
+      ['call', 'Detect calls and meetings', 'Zoom, Teams, FaceTime, Slack and browser meetings. Calls under 60 seconds are ignored.'],
+      ['private', 'Treat unconfirmed browser windows as private', 'Fail-closed: if Tokie cannot confirm a window is normal, it records only “Private”.'],
+      ['ff', 'Read Firefox address bar', 'Uses Accessibility and may slow Firefox slightly. Off by default.'],
+      ['st', 'Import iPhone and iPad Screen Time', 'Needs Full Disk Access and Screen Time sharing across devices.']
+    ];
+    const redacted = s.strict
+      ? '13:05–14:50  Figma            1h 35m\n             linear.app        10m\nCalendar: (titles hidden)\nProjects: Tokie/Engineering, Acme/Dashboard v3, …'
+      : '13:05–14:50  Figma · Acme — Dashboard v3   1h 35m\n             linear.app/acme/issue/ACME-212   10m\n             (?token=… stripped)\nCalendar: none overlapping\nProjects: Tokie/Engineering, Acme/Dashboard v3, …';
+    return {
+      tabs: ['Permissions', 'Tracking', 'AI', 'CLI & MCP'].map((l) => ({ label: l, fg: s.tab === l ? '#1D1D1F' : '#55555C', fw: s.tab === l ? 600 : 500, line: s.tab === l ? 'inset 0 -2px 0 #1D1D1F' : 'none', pick: () => this.setState({ tab: l }) })),
+      is: { perm: s.tab === 'Permissions', track: s.tab === 'Tracking', ai: s.tab === 'AI', cli: s.tab === 'CLI & MCP' },
+      perms: PERMS.map((p) => { const st = ST[p[3]]; const primary = p[3] === 'warn' || p[3] === 'off';
+        return { name: p[0], need: p[1], why: p[2], state: st[0], dot: st[1], ink: st[2], action: p[4],
+          btnBg: primary ? '#1D1D1F' : '#FFFFFF', btnFg: primary ? '#FFFFFF' : '#1D1D1F', btnBorder: primary ? '1px solid #1D1D1F' : '1px solid #DADADF' }; }),
+      browsers: [['Safari', 'ok'], ['Chrome', 'ok'], ['Arc', 'warn'], ['Brave', 'ok'], ['Firefox', 'ok']].map(([n, k]) => ({ name: n, dot: ST[k][1], state: k === 'ok' ? 'allowed' : 'not yet allowed' })),
+      idle: s.idle, onIdle: (e) => this.setState({ idle: Number(e.target.value) }),
+      toggles: TG.map(([k, n, d]) => ({ name: n, desc: d, on: !!s.tg[k], just: s.tg[k] ? 'flex-end' : 'flex-start', bg: s.tg[k] ? '#2F9E44' : '#CFCFD6', flip: () => this.setState({ tg: { ...s.tg, [k]: !s.tg[k] } }) })),
+      providers: Object.keys(PROV).map((l) => ({ label: l, ...seg(s.prov === l), pick: () => this.setState({ prov: l }) })),
+      prov: PROV[s.prov], strict: s.strict, onStrict: () => this.setState({ strict: !s.strict }), redacted,
+      http: s.http, flipHttp: () => this.setState({ http: !s.http }), httpJust: s.http ? 'flex-end' : 'flex-start', httpBg: s.http ? '#2F9E44' : '#CFCFD6'
+    };
+  }
+}
+</script>
+</body>
+</html>

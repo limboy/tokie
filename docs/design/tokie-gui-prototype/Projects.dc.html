@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokie — Projects and rules</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#3B5BDB}a:hover{color:#2B45B0}
+button,select,input{font-family:inherit}
+</style>
+</helmet>
+<div style="font-family:Inter, system-ui, sans-serif; color:#1D1D1F; background:#FFFFFF; min-height:860px; display:flex; flex-wrap:wrap">
+  <dc-import name="Sidebar" active="projects" hint-size="232px,860px"></dc-import>
+  <main style="flex:999 1 760px; min-width:0; display:flex; flex-wrap:wrap">
+    <section aria-label="Project tree" style="flex:1 1 260px; max-width:100%; box-sizing:border-box; border-right:1px solid #E6E6EA; padding:18px 12px; display:flex; flex-direction:column; gap:10px">
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:0 6px">
+        <h1 style="margin:0; font-size:18px; font-weight:700">Projects</h1>
+        <button type="button" aria-label="New project" style="width:30px; height:30px; border:1px solid #DADADF; border-radius:7px; background:#FFFFFF; cursor:pointer; font-size:16px; line-height:1">+</button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:1px">
+        <sc-for list="{{tree}}" as="t" hint-placeholder-count="10">
+          <button type="button" onClick="{{t.pick}}" style="display:flex; align-items:center; gap:9px; width:100%; border:none; text-align:left; cursor:pointer; border-radius:7px; padding:7px 8px 7px {{t.indent}}px; font-size:13px; background:{{t.bg}}; color:{{t.fg}}; font-weight:{{t.fw}}">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="#9A9AA2" style="opacity:{{t.caret}}" aria-hidden="true"><path d="M2 3l3 3.5L8 3z"></path></svg>
+            <span style="width:10px; height:10px; border-radius:3px; background:{{t.c}}; flex:none"></span>
+            <span style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{t.name}}</span>
+            <span style="font-size:11px; color:{{t.sub}}">{{t.rules}}</span>
+          </button>
+        </sc-for>
+      </div>
+      <div style="margin-top:8px; padding:12px; border-radius:10px; background:#F6F6F8; font-size:11px; line-height:16px; color:#55555C">Drag to reorder or nest. Rules run top to bottom across all projects; the first match wins.</div>
+    </section>
+
+    <section style="flex:999 1 520px; min-width:0; padding:20px 24px 28px; box-sizing:border-box; display:flex; flex-direction:column; gap:18px; background:#FAFAFB">
+      <div style="background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:18px 24px">
+        <div style="display:flex; flex-direction:column; gap:8px">
+          <label for="pname" style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">Project</label>
+          <input id="pname" value="{{proj.name}}" style="height:34px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:14px; font-weight:600">
+          <div style="display:flex; gap:6px" role="group" aria-label="Color">
+            <sc-for list="{{swatches}}" as="sw" hint-placeholder-count="8">
+              <button type="button" onClick="{{sw.pick}}" aria-label="{{sw.label}}" style="width:22px; height:22px; border-radius:6px; border:none; cursor:pointer; background:{{sw.c}}; box-shadow:{{sw.ring}}"></button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px">
+          <label for="prod" style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">Productivity rating · {{prodText}}</label>
+          <input id="prod" type="range" min="0" max="100" step="5" value="{{prod}}" onChange="{{onProd}}" style="accent-color:#1D1D1F">
+          <div style="display:flex; justify-content:space-between; font-size:11px; color:#6B6B72"><span>Distracting</span><span>Neutral</span><span>Productive</span></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px">
+          <label for="rate" style="font-size:11px; font-weight:600; color:#6B6B72; text-transform:uppercase; letter-spacing:0.5px">Billing</label>
+          <div style="display:flex; gap:8px; align-items:center">
+            <input id="rate" placeholder="Hourly rate" value="{{proj.rate}}" style="width:110px; height:34px; border:1px solid #DADADF; border-radius:8px; padding:0 10px; font-size:13px">
+            <label style="display:flex; align-items:center; gap:6px; font-size:13px"><input type="checkbox" checked="{{proj.billable}}" onChange="{{toggleBill}}">Billable</label>
+          </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:13px; color:#4A4A52"><input type="checkbox">Archived</label>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start">
+        <div style="flex:1 1 260px; display:flex; flex-direction:column; gap:8px">
+          <div style="display:flex; justify-content:space-between; align-items:center"><h2 style="margin:0; font-size:14px; font-weight:700">Rules for {{proj.name}}</h2><button type="button" style="border:none; background:none; color:#3B5BDB; font-size:12px; font-weight:600; cursor:pointer">+ Add rule</button></div>
+          <sc-for list="{{rules}}" as="r" hint-placeholder-count="3">
+            <button type="button" onClick="{{r.pick}}" style="display:flex; gap:10px; align-items:flex-start; text-align:left; width:100%; cursor:pointer; padding:10px 12px; border-radius:10px; background:#FFFFFF; border:{{r.border}}">
+              <span style="font-family:'JetBrains Mono', monospace; font-size:11px; color:#6B6B72; padding-top:1px">#{{r.prio}}</span>
+              <span style="display:flex; flex-direction:column; gap:3px; min-width:0"><span style="font-size:12px; font-weight:600">{{r.mode}}</span><span style="font-size:12px; color:#4A4A52; line-height:17px">{{r.summary}}</span></span>
+            </button>
+          </sc-for>
+          <div style="margin-top:6px; padding:12px; border-radius:10px; border:1px dashed #CFCFD6; display:flex; flex-direction:column; gap:6px">
+            <div style="font-size:12px; font-weight:700">Global exclusions · run first</div>
+            <div style="font-size:12px; color:#4A4A52">1Password, Bitwarden, Passwords → <strong>drop</strong></div>
+            <div style="font-size:12px; color:#4A4A52">Title contains “Bank” → <strong>redact title</strong></div>
+          </div>
+        </div>
+
+        <div style="flex:2 1 420px; min-width:0; background:#FFFFFF; border:1px solid #E6E6EA; border-radius:12px; padding:18px; display:flex; flex-direction:column; gap:14px">
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center">
+            <h2 style="margin:0; font-size:14px; font-weight:700">Rule #{{cur.prio}}</h2>
+            <span style="font-size:13px; color:#4A4A52">Match</span>
+            <select aria-label="Match mode" value="{{cur.modeKey}}" onChange="{{onMode}}" style="height:30px; border:1px solid #DADADF; border-radius:7px; padding:0 8px; font-size:13px; background:#FFFFFF"><option value="all">all conditions</option><option value="any">any condition</option></select>
+            <label style="margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12px; color:#4A4A52"><input type="checkbox" checked="{{ true }}">Enabled</label>
+          </div>
+          <sc-for list="{{conds}}" as="c" hint-placeholder-count="2">
+            <div style="display:grid; grid-template-columns:150px 130px minmax(0, 1fr) 30px; gap:8px; align-items:center">
+              <select aria-label="Field" value="{{c.field}}" onChange="{{c.onField}}" style="height:32px; border:1px solid #DADADF; border-radius:7px; padding:0 8px; font-size:13px; background:#FFFFFF">
+                <option value="appName">App</option><option value="title">Window title</option><option value="path">Path</option><option value="domain">Domain</option><option value="browserProfile">Browser profile</option><option value="weekday">Weekday</option><option value="timeOfDay">Time of day</option>
+              </select>
+              <select aria-label="Operator" value="{{c.op}}" onChange="{{c.onOp}}" style="height:32px; border:1px solid #DADADF; border-radius:7px; padding:0 8px; font-size:13px; background:#FFFFFF">
+                <option value="equals">equals</option><option value="contains">contains</option><option value="startsWith">starts with</option><option value="in">is any of</option><option value="regex">matches regex</option><option value="notContains">doesn’t contain</option>
+              </select>
+              <input aria-label="Value" value="{{c.value}}" onChange="{{c.onValue}}" style="height:32px; border:1px solid #DADADF; border-radius:7px; padding:0 10px; font-size:13px; font-family:'JetBrains Mono', monospace; min-width:0">
+              <button type="button" onClick="{{c.remove}}" aria-label="Remove condition" style="width:30px; height:30px; border:none; background:#F1F1F3; border-radius:7px; cursor:pointer; color:#55555C">×</button>
+            </div>
+          </sc-for>
+          <button type="button" onClick="{{addCond}}" style="align-self:flex-start; border:1px dashed #CFCFD6; background:#FFFFFF; border-radius:7px; height:30px; padding:0 12px; font-size:12px; cursor:pointer">+ Condition</button>
+
+          <div style="background:#F3F6FF; border:1px solid #D5DEFF; border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:10px">
+            <div style="font-size:13px; color:#1E2A66">This rule would match <strong>{{prev.n}} activities</strong> ({{prev.hours}}) in the last 7 days, <strong>{{prev.moved}}</strong> of them currently in other projects.</div>
+            <sc-for list="{{prev.rows}}" as="m" hint-placeholder-count="4">
+              <div style="display:grid; grid-template-columns:76px 90px minmax(0, 1fr) 54px; gap:8px; font-size:12px; color:#2E3550">
+                <span style="font-family:'JetBrains Mono', monospace">{{m.when}}</span><strong>{{m.app}}</strong><span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis">{{m.title}}</span><span style="text-align:right; font-family:'JetBrains Mono', monospace">{{m.d}}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex; gap:8px; justify-content:flex-end">
+            <button type="button" style="height:34px; padding:0 14px; border:1px solid #DADADF; border-radius:8px; background:#FFFFFF; font-size:13px; cursor:pointer">Revert</button>
+            <button type="button" style="height:34px; padding:0 16px; border:none; border-radius:8px; background:#1D1D1F; color:#FFFFFF; font-size:13px; font-weight:600; cursor:pointer">Save &amp; reclassify history</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+const TREE = [
+  ['tokie', 'Tokie', '#3B82F6', 0, true, 100, '', false],
+  ['eng', 'Engineering', '#3B82F6', 1, false, 100, '', false],
+  ['design', 'Design', '#4DABF7', 1, false, 90, '', false],
+  ['docs', 'Docs', '#74C0FC', 1, false, 80, '', false],
+  ['acme', 'Acme · Client', '#F08C00', 0, true, 100, '$120', true],
+  ['acme-dash', 'Dashboard v3', '#F08C00', 1, false, 100, '$120', true],
+  ['acme-sup', 'Support', '#FFA94D', 1, false, 80, '$90', true],
+  ['writing', 'Writing', '#9C36B5', 0, false, 90, '', false],
+  ['meet', 'Meetings', '#0CA678', 0, false, 70, '', false],
+  ['admin', 'Admin & Email', '#868E96', 0, false, 50, '', false],
+  ['leisure', 'Leisure', '#E64980', 0, false, 0, '', false]
+];
+const RULES = {
+  r1: { prio: 1, mode: 'all', conds: [{ field: 'appName', op: 'equals', value: 'Xcode' }] },
+  r2: { prio: 2, mode: 'all', conds: [{ field: 'path', op: 'contains', value: '/Projects/tokie' }, { field: 'appName', op: 'in', value: 'Cursor, VS Code, Terminal' }] },
+  r3: { prio: 3, mode: 'any', conds: [{ field: 'domain', op: 'equals', value: 'developer.apple.com' }, { field: 'domain', op: 'equals', value: 'swift.org' }] }
+};
+const LABEL = { appName: 'App', title: 'Title', path: 'Path', domain: 'Domain', browserProfile: 'Profile', weekday: 'Weekday', timeOfDay: 'Time' };
+const OPL = { equals: 'is', contains: 'contains', startsWith: 'starts with', in: 'is any of', regex: 'matches', notContains: 'doesn’t contain' };
+const SAMPLE = [
+  ['Tue 17:05', 'Cursor', 'RuleBuilderView.swift — tokie', '45m'],
+  ['Tue 11:03', 'Terminal', 'swift test — TokieCore', '27m'],
+  ['Mon 14:12', 'VS Code', '● rules.json — tokie', '1h 02m'],
+  ['Mon 10:40', 'Cursor', 'BlockClusterer.swift — tokie', '1h 18m']
+];
+
+class Component extends DCLogic {
+  state = { sel: 'eng', rule: 'r2', rules: RULES, prod: {}, color: {}, bill: {} };
+  renderVals() {
+    const s = this.state;
+    const node = TREE.find((t) => t[0] === s.sel);
+    const prod = s.prod[s.sel] ?? node[5];
+    const color = s.color[s.sel] ?? node[2];
+    const billable = s.bill[s.sel] ?? node[7];
+    const rules = s.rules;
+    const cur = rules[s.rule];
+    const setRule = (patch) => this.setState({ rules: { ...rules, [s.rule]: { ...cur, ...patch } } });
+    const setCond = (i, patch) => setRule({ conds: cur.conds.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+    const n = cur.conds.length === 0 ? 0 : cur.mode === 'all' ? Math.max(3, Math.round(186 / cur.conds.length)) : 140 + cur.conds.length * 64;
+    const filled = cur.conds.filter((c) => c.value.trim()).length;
+    const count = filled === 0 ? 0 : n;
+    const mins = count * 9;
+    return {
+      tree: TREE.map((t) => {
+        const on = t[0] === s.sel;
+        return { name: t[1], c: s.color[t[0]] ?? t[2], indent: 8 + t[3] * 18, caret: t[4] ? 1 : 0, rules: t[0] === 'eng' ? '3 rules' : t[3] ? '1 rule' : '',
+          bg: on ? '#E7ECFF' : 'transparent', fg: on ? '#1E2A66' : '#1D1D1F', fw: on ? 600 : 500, sub: on ? '#3B4A8C' : '#6B6B72', pick: () => this.setState({ sel: t[0] }) };
+      }),
+      proj: { name: node[1], rate: node[6], billable },
+      toggleBill: () => this.setState({ bill: { ...s.bill, [s.sel]: !billable } }),
+      swatches: ['#3B82F6', '#F08C00', '#9C36B5', '#0CA678', '#E64980', '#868E96', '#2F9E44', '#1D1D1F'].map((c) => ({ c, label: 'Color ' + c, ring: c === color ? '0 0 0 2px #FFFFFF, 0 0 0 4px ' + c : 'none', pick: () => this.setState({ color: { ...s.color, [s.sel]: c } }) })),
+      prod, prodText: (prod / 100).toFixed(2),
+      onProd: (e) => this.setState({ prod: { ...s.prod, [s.sel]: Number(e.target.value) } }),
+      rules: Object.entries(rules).map(([id, r]) => ({ prio: r.prio, mode: r.mode === 'all' ? 'All of' : 'Any of',
+        summary: r.conds.map((c) => LABEL[c.field] + ' ' + OPL[c.op] + ' “' + c.value + '”').join(r.mode === 'all' ? ' and ' : ' or ') || 'No conditions',
+        border: id === s.rule ? '1.5px solid #3B5BDB' : '1px solid #E6E6EA', pick: () => this.setState({ rule: id }) })),
+      cur: { prio: cur.prio, modeKey: cur.mode },
+      onMode: (e) => setRule({ mode: e.target.value }),
+      conds: cur.conds.map((c, i) => ({ ...c, onField: (e) => setCond(i, { field: e.target.value }), onOp: (e) => setCond(i, { op: e.target.value }),
+        onValue: (e) => setCond(i, { value: e.target.value }), remove: () => setRule({ conds: cur.conds.filter((_, j) => j !== i) }) })),
+      addCond: () => setRule({ conds: [...cur.conds, { field: 'title', op: 'contains', value: '' }] }),
+      prev: { n: count, hours: Math.floor(mins / 60) + 'h ' + String(mins % 60).padStart(2, '0') + 'm', moved: Math.round(count * 0.06), rows: count ? SAMPLE.map((r) => ({ when: r[0], app: r[1], title: r[2], d: r[3] })) : [] }
+    };
+  }
+}
+</script>
+</body>
+</html>
