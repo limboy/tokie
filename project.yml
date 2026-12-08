@@ -1,0 +1,104 @@
+name: Tokie
+options:
+  bundleIdPrefix: com.tokie
+  deploymentTarget:
+    macOS: "14.4"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: 5P9ZHW7578
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    ENABLE_HARDENED_RUNTIME: YES
+    MACOSX_DEPLOYMENT_TARGET: "14.4"
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  TokieCore:
+    path: Packages/TokieCore
+  TokieTracking:
+    path: Packages/TokieTracking
+targets:
+  Tokie:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/Tokie
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/com.tokie.helper.plist"
+          - "Resources/*.entitlements"
+      - path: Apps/Shared
+      - path: Apps/Tokie/Resources/com.tokie.helper.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tokie.app
+        PRODUCT_NAME: Tokie
+        INFOPLIST_FILE: Apps/Tokie/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Apps/Tokie/Resources/Tokie.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: TokieCore
+      - target: TokieHelper
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Library/LoginItems
+      - target: TokieCLI
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+  TokieHelper:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/TokieHelper
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/*.entitlements"
+      - path: Apps/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tokie.helper
+        PRODUCT_NAME: TokieHelper
+        INFOPLIST_FILE: Apps/TokieHelper/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Apps/TokieHelper/Resources/TokieHelper.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: TokieCore
+      - package: TokieTracking
+  TokieCLI:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Tools/TokieCLI
+    settings:
+      base:
+        PRODUCT_NAME: tokie
+        PRODUCT_MODULE_NAME: TokieCLI
+        PRODUCT_BUNDLE_IDENTIFIER: com.tokie.cli
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: TokieCore
+schemes:
+  Tokie:
+    build:
+      targets:
+        Tokie: all
+        TokieHelper: all
+        TokieCLI: all
+    run:
+      config: Debug
