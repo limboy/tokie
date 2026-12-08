@@ -37,6 +37,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     var versionWatcher: Timer?
     var maintenanceTimer: Timer?
     let launchedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+    let launchedAt = Date()
+    let launchedExecutableModDate: Date? = (try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? nil
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -106,10 +108,14 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
 
     private func checkBundleVersion() {
         let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
-        guard let dict = NSDictionary(contentsOf: plist), let v = dict["CFBundleVersion"] as? String, v != launchedVersion else { return }
-        let modified = (try? plist.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        let versionChanged = (NSDictionary(contentsOf: plist)?["CFBundleVersion"] as? String).map { $0 != launchedVersion } ?? false
+        let execMod = try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let binaryRebuilt = execMod.flatMap { m in launchedExecutableModDate.map { m > $0 } } ?? false
+        guard versionChanged || binaryRebuilt else { return }
+        let modified = max((try? plist.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast,
+                           execMod ?? .distantPast)
         guard Date().timeIntervalSince(modified) > 5 else { return }
-        NSLog("TokieHelper: bundle updated \(launchedVersion) → \(v); restarting.")
+        NSLog("TokieHelper: bundle updated (\(launchedVersion)); restarting.")
         collector.flushAndClose()
         server.stop()
         exit(75) // non-zero: launchd relaunches from the new bundle
@@ -133,7 +139,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             response = await self.dispatch(req)
             sem.signal()
         }
-        if sem.wait(timeout: .now() + 30) == .timedOut { return .failure("Timed out") }
+        if sem.wait(timeout: .now() + 60) == .timedOut { return .failure("Timed out") }
         return response
     }
 
@@ -141,11 +147,14 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         switch req.cmd {
         case "ping":
             return .success(helperStatus())
+        case "quit":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.quit() }
+            return .success(Empty())
         case "permission_status":
             return .success(PermissionProbe.status(calendar: calendar))
         case "request_automation":
             guard let bundle = req.args["bundle_id"] else { return .failure("bundle_id required") }
-            let state = await Task.detached { PermissionProbe.requestAutomation(bundleId: bundle) }.value
+            let state = await PermissionProbe.requestAutomation(bundleId: bundle)
             return .success(["state": state.rawValue])
         case "request_accessibility":
             PermissionProbe.requestAccessibility()
@@ -186,7 +195,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         return HelperStatus(version: launchedVersion, pid: getpid(), cpuPercent: CPUMeter.shared.percent(),
                             lastWriteAt: snap.lastWrite?.unix, paused: snap.paused, pausedUntil: snap.pausedUntil?.unix,
                             currentApp: snap.app, currentTitle: snap.title, currentProjectId: snap.project,
-                            idle: snap.idle, inCall: snap.inCall)
+                            idle: snap.idle, inCall: snap.inCall,
+                            bundlePath: Bundle.main.bundlePath, launchedAt: launchedAt.unix)
     }
 }
 

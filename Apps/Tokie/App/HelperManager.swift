@@ -35,13 +35,35 @@ final class HelperManager {
         if devHome == nil, service.status != .enabled {
             do { try service.register() } catch { NSLog("Tokie: helper registration failed: \(error.localizedDescription)") }
         }
-        // Give launchd a moment, then launch directly if the helper still isn't answering.
         Task {
-            try? await Task.sleep(for: .seconds(2))
-            if (try? await ControlSocketClient(timeout: 1).callAsync("ping", as: HelperStatus.self)) == nil {
-                launchDirectly()
+            let client = ControlSocketClient(timeout: 2)
+            var status = try? await client.callAsync("ping", as: HelperStatus.self)
+            if status == nil {
+                // Give launchd a moment after register() before falling back to a direct launch.
+                try? await Task.sleep(for: .seconds(1.5))
+                status = try? await client.callAsync("ping", as: HelperStatus.self)
             }
+            if let status {
+                guard isStale(status) else { return }
+                if (try? await client.callAsync("quit", as: Empty.self)) == nil {
+                    kill(status.pid, SIGTERM)
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                if let current = try? await client.callAsync("ping", as: HelperStatus.self), !isStale(current) { return }
+            }
+            launchDirectly()
         }
+    }
+
+    private func isStale(_ status: HelperStatus) -> Bool {
+        if status.bundlePath != helperURL.path { return true }
+        guard let launchedAt = status.launchedAt else { return true }
+        let execURL = helperURL.appendingPathComponent("Contents/MacOS/TokieHelper")
+        if let mod = try? execURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+           mod.unix > launchedAt {
+            return true
+        }
+        return false
     }
 
     func launchDirectly() {

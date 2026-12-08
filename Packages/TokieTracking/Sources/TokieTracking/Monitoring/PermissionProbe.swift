@@ -38,13 +38,36 @@ public enum PermissionProbe {
     }
 
     /// Triggers the Automation prompt for one browser (only from an explicit user action).
-    public static func requestAutomation(bundleId: String) -> PermissionState {
-        switch BrowserExtractor.permission(bundleId: bundleId, ask: true) {
-        case .granted: .granted
-        case .denied: .denied
-        case .needsConsent: .needsAttention
-        case .notRunning, .unknown: .notDetermined
+    public static func requestAutomation(bundleId: String) async -> PermissionState {
+        switch BrowserExtractor.permission(bundleId: bundleId, ask: false) {
+        case .granted: return .granted
+        case .denied: return .denied
+        case .notRunning:
+            let launched = await MainActor.run { () -> Bool in
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return false }
+                let cfg = NSWorkspace.OpenConfiguration()
+                cfg.activates = false
+                cfg.addsToRecentItems = false
+                NSWorkspace.shared.openApplication(at: url, configuration: cfg)
+                return true
+            }
+            if launched {
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if BrowserExtractor.permission(bundleId: bundleId, ask: false) != .notRunning { break }
+                }
+            }
+        case .needsConsent, .unknown:
+            break
         }
+        return await Task.detached {
+            switch BrowserExtractor.permission(bundleId: bundleId, ask: true) {
+            case .granted: .granted
+            case .denied: .denied
+            case .needsConsent: .needsAttention
+            case .notRunning, .unknown: .notDetermined
+            }
+        }.value
     }
 
     public static func requestAccessibility() {

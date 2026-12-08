@@ -60,12 +60,16 @@ public struct HelperStatus: Codable, Sendable {
     public var currentProjectId: Int64?
     public var idle: Bool
     public var inCall: Bool
+    public var bundlePath: String?
+    public var launchedAt: Double?
 
     public init(version: String, pid: Int32, cpuPercent: Double, lastWriteAt: Double?, paused: Bool, pausedUntil: Double?,
-                currentApp: String?, currentTitle: String?, currentProjectId: Int64?, idle: Bool, inCall: Bool) {
+                currentApp: String?, currentTitle: String?, currentProjectId: Int64?, idle: Bool, inCall: Bool,
+                bundlePath: String? = nil, launchedAt: Double? = nil) {
         self.version = version; self.pid = pid; self.cpuPercent = cpuPercent; self.lastWriteAt = lastWriteAt
         self.paused = paused; self.pausedUntil = pausedUntil; self.currentApp = currentApp; self.currentTitle = currentTitle
         self.currentProjectId = currentProjectId; self.idle = idle; self.inCall = inCall
+        self.bundlePath = bundlePath; self.launchedAt = launchedAt
     }
 }
 

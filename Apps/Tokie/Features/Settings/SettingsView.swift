@@ -47,6 +47,8 @@ struct PermissionsTab: View {
     @EnvironmentObject var app: AppModel
     @State private var status: PermissionStatus?
     @State private var loading = false
+    @State private var requesting = false
+    @State private var hint: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -56,7 +58,7 @@ struct PermissionsTab: View {
                     Text(app.helper == nil ? "TokieHelper isn’t running" : "TokieHelper is running").font(.system(size: 13, weight: .semibold))
                     Text(app.helper == nil
                          ? "Start it to record activity and to check permissions. \(HelperManager.shared.statusText)."
-                         : "Permissions belong to TokieHelper, so that is the name you will see in System Settings.")
+                         : "Accessibility is listed under TokieHelper; Automation and Calendar may appear under Tokie or TokieHelper in System Settings.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
@@ -67,7 +69,7 @@ struct PermissionsTab: View {
                     }
                     .buttonStyle(SmallBorderedButtonStyle())
                 }
-                Button { Task { await load() } } label: {
+                Button { hint = nil; Task { await load() } } label: {
                     HStack(spacing: 6) { if loading { ProgressView().controlSize(.mini) }; Text("Re-check") }
                 }
                 .buttonStyle(SmallBorderedButtonStyle())
@@ -81,24 +83,28 @@ struct PermissionsTab: View {
                         if s.accessibility == .granted { openPane("Privacy_Accessibility") } else { request("request_accessibility") }
                     }
                     divider
-                    let pending = s.automation.first { $0.state != .granted }
+                    let pending = pendingBrowser(s)
                     permRow("Automation", "Per browser", "Reads the active tab URL and title. Never prompts while tracking.",
                             automationState(s), action: pending.map { "Authorize \($0.name)" } ?? "Open System Settings") {
-                        if let b = pending {
-                            request("request_automation", ["bundle_id": b.bundleId])
-                        } else { openPane("Privacy_Automation") }
+                        if let b = pending { requestAutomation(b) } else { openPane("Privacy_Automation") }
                     }
                     if !s.automation.isEmpty {
                         FlowRow(spacing: 8) {
                             ForEach(s.automation, id: \.bundleId) { b in
-                                HStack(spacing: 6) {
-                                    Circle().fill(color(b.state)).frame(width: 7, height: 7)
-                                    Text("\(b.name) · \(b.state == .granted ? "allowed" : b.state == .denied ? "denied" : "not yet allowed")")
-                                        .font(.system(size: 11))
+                                Button { handleBrowserPill(b) } label: {
+                                    HStack(spacing: 6) {
+                                        Circle().fill(color(b.state)).frame(width: 7, height: 7)
+                                        Text("\(b.name) · \(browserPillLabel(b))")
+                                            .font(.system(size: 11))
+                                    }
+                                    .padding(.horizontal, 10).frame(height: 24)
+                                    .background(Capsule().fill(Theme.panel))
+                                    .overlay(Capsule().stroke(Theme.border))
+                                    .contentShape(Capsule())
                                 }
-                                .padding(.horizontal, 10).frame(height: 24)
-                                .background(Capsule().fill(Theme.panel))
-                                .overlay(Capsule().stroke(Theme.border))
+                                .buttonStyle(.plain)
+                                .disabled(requesting)
+                                .help(browserPillHelp(b))
                             }
                         }
                         .padding(.leading, 150).padding(.bottom, 12).padding(.horizontal, 16)
@@ -106,7 +112,7 @@ struct PermissionsTab: View {
                     divider
                     permRow("Calendar", "Recommended", "Shows meetings on the timeline.", s.calendar,
                             action: s.calendar == .granted ? "Open System Settings" : "Allow") {
-                        if s.calendar == .notDetermined { request("request_calendar") } else { openPane("Privacy_Calendars") }
+                        if s.calendar == .notDetermined { requestCalendar() } else { openPane("Privacy_Calendars") }
                     }
                     divider
                     permRow("Screen Recording", "Optional", "Fallback for apps that hide window titles, such as Premiere Pro.",
@@ -119,6 +125,12 @@ struct PermissionsTab: View {
                 }
                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 4)
+                }
             } else if app.helper != nil {
                 ProgressView().frame(maxWidth: .infinity).padding(30)
             }
@@ -142,6 +154,86 @@ struct PermissionsTab: View {
         }
     }
 
+    private func requestAutomation(_ b: PermissionStatus.Browser) {
+        Task {
+            requesting = true
+            hint = nil
+            defer { requesting = false }
+            do {
+                let res = try await ControlSocketClient(timeout: 60).callAsync(
+                    "request_automation", ["bundle_id": b.bundleId], as: [String: String].self)
+                await load()
+                switch res["state"] {
+                case PermissionState.denied.rawValue:
+                    hint = "Automation for \(b.name) is denied. Enable it in System Settings › Privacy & Security › Automation."
+                    openPane("Privacy_Automation")
+                case PermissionState.notDetermined.rawValue:
+                    hint = "Open \(b.name) first, then click Authorize \(b.name) again."
+                default:
+                    break
+                }
+            } catch {
+                hint = error.localizedDescription
+            }
+        }
+    }
+
+    private func requestCalendar() {
+        Task {
+            requesting = true
+            hint = nil
+            defer { requesting = false }
+            do {
+                let res = try await ControlSocketClient(timeout: 60).callAsync("request_calendar", [:], as: [String: String].self)
+                await load()
+                if res["granted"] != "1" && status?.calendar == .notDetermined {
+                    hint = "macOS didn’t show the Calendar prompt. Enable Tokie in System Settings › Privacy & Security › Calendars."
+                    openPane("Privacy_Calendars")
+                }
+            } catch {
+                hint = error.localizedDescription
+            }
+        }
+    }
+
+    private func handleBrowserPill(_ b: PermissionStatus.Browser) {
+        if b.bundleId == "org.mozilla.firefox" {
+            if b.state == .granted { openPane("Privacy_Accessibility") } else { request("request_accessibility") }
+        } else if b.state == .granted || b.state == .denied {
+            openPane("Privacy_Automation")
+        } else {
+            requestAutomation(b)
+        }
+    }
+
+    private func browserPillLabel(_ b: PermissionStatus.Browser) -> String {
+        switch b.state {
+        case .granted: "allowed"
+        case .denied: "denied"
+        case .needsAttention: "allow"
+        case .notDetermined, .optionalOff: "not open"
+        }
+    }
+
+    private func browserPillHelp(_ b: PermissionStatus.Browser) -> String {
+        if b.bundleId == "org.mozilla.firefox" {
+            return b.state == .granted ? "Open Accessibility settings" : "Firefox uses Accessibility"
+        }
+        switch b.state {
+        case .granted: return "Open Automation settings"
+        case .denied: return "Open Automation settings to re-enable \(b.name)"
+        case .needsAttention: return "Ask macOS for permission to read \(b.name) tabs"
+        case .notDetermined, .optionalOff: return "Open \(b.name) and ask macOS for permission"
+        }
+    }
+
+    private func pendingBrowser(_ s: PermissionStatus) -> PermissionStatus.Browser? {
+        let ae = s.automation.filter { $0.bundleId != "org.mozilla.firefox" }
+        if let running = ae.first(where: { $0.state == .needsAttention }) { return running }
+        if automationState(s) == .notDetermined { return ae.first { $0.state != .granted } }
+        return nil
+    }
+
     private func openPane(_ anchor: String) {
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
         NSWorkspace.shared.open(url)
@@ -149,8 +241,11 @@ struct PermissionsTab: View {
 
     private func automationState(_ s: PermissionStatus) -> PermissionState {
         if s.automation.isEmpty { return .notDetermined }
-        if s.automation.allSatisfy({ $0.state == .granted }) { return .granted }
-        return .needsAttention
+        let ae = s.automation.filter { $0.bundleId != "org.mozilla.firefox" }
+        if ae.contains(where: { $0.state == .denied }) { return .denied }
+        if ae.contains(where: { $0.state == .needsAttention }) { return .needsAttention }
+        if ae.contains(where: { $0.state == .granted }) || s.automation.allSatisfy({ $0.state == .granted }) { return .granted }
+        return .notDetermined
     }
 
     private func color(_ st: PermissionState) -> Color {
