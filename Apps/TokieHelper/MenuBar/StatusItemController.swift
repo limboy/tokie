@@ -114,9 +114,10 @@ struct MenuBarPopoverView: View {
         HStack(spacing: 10) {
             Circle().fill(model.paused ? Theme.gray : Theme.green).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.paused ? "Tracking paused" + (model.pausedUntil.map { " · until \(TimeFormat.clock($0))" } ?? "") : "Tracking now")
+                Text(model.paused ? "Tracking paused" + (model.pausedUntil.map { " · until \($0.formatted(date: .omitted, time: .shortened))" } ?? "") : "Tracking now")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text([model.currentApp, model.currentTitle].compactMap { $0 }.joined(separator: " · ").ifEmpty("Nothing in focus"))
+                Text(model.paused ? "Nothing is recorded while paused"
+                     : [model.currentApp, model.currentTitle].compactMap { $0 }.joined(separator: " · ").ifEmpty("Nothing in focus"))
                     .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -135,10 +136,10 @@ struct MenuBarPopoverView: View {
                 VStack(spacing: 6) {
                     ForEach(top) { s in
                         HStack(spacing: 8) {
-                            ProjectDot(hex: s.key.colorHex, size: 8)
+                            ColorDot(color: Theme.usage(s.key), size: 8)
                             Text(s.key.label).font(.system(size: 12)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                            Text(DurationFormat.compact(s.seconds)).font(Theme.figures(12)).foregroundStyle(Theme.ink3)
                         }
                     }
                 }
@@ -154,37 +155,37 @@ struct MenuBarPopoverView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
     private var pauseSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(model.paused ? "Paused · tap again to resume" : "Pause automatic tracking")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink3)
-            HStack(spacing: 6) {
-                pauseButton("15 min", 15)
-                pauseButton("1 hour", 60)
-                pauseButton("Until resumed", nil)
+        if model.paused {
+            Button { actions?.resume() } label: {
+                Label("Resume tracking", systemImage: "play.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 30))
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Pause tracking").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink3)
+                HStack(spacing: 6) {
+                    pauseButton("15 min", 15)
+                    pauseButton("1 hour", 60)
+                    pauseButton("Until resumed", nil)
+                }
             }
         }
     }
 
     private func pauseButton(_ label: String, _ minutes: Double?) -> some View {
-        let on = model.paused && ((minutes == nil && model.pausedUntil == nil) || (minutes != nil && model.pausedUntil != nil))
-        return Button {
-            if on { actions?.resume() } else { actions?.pause(minutes: minutes) }
-        } label: {
-            Text(label).font(.system(size: 12, weight: on ? .semibold : .medium))
-                .foregroundStyle(on ? Theme.primaryButtonText : Theme.ink)
-                .frame(maxWidth: .infinity).frame(height: 28)
-                .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.primaryButton : Theme.canvas))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(on ? Theme.primaryButton : Theme.border2))
+        Button { actions?.pause(minutes: minutes) } label: {
+            Text(label).font(.system(size: 12, weight: .medium))
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SecondaryButtonStyle(height: 28, horizontalPadding: 6))
     }
 
     private var links: some View {
         VStack(spacing: 2) {
             link("Open Tokie", "⌘O") { actions?.openMainApp(path: nil) }
                 .keyboardShortcut("o")
-            link("This week’s timeline", "") { actions?.openMainApp(path: "open?view=review") }
             link("Settings…", "⌘,") { actions?.openMainApp(path: "open?view=settings") }
                 .keyboardShortcut(",")
             link("Quit TokieHelper", "⌘Q") { actions?.quitHelper() }

@@ -6,7 +6,7 @@ struct InspectorView: View {
     @ObservedObject var vm: ReviewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch vm.selection {
@@ -24,14 +24,27 @@ struct InspectorView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
+                .id(contentID)
+                .transition(.opacity)
             }
+            .animation(.easeOut(duration: 0.15), value: contentID)
             footer
+        }
+    }
+
+    /// Changes whenever the inspector switches to a different subject, so the swap cross-fades.
+    private var contentID: String {
+        switch vm.selection {
+        case .hour(let d, let h): "hour-\(d.timeIntervalSince1970)-\(h)"
+        case .day(let d): "day-\(d.timeIntervalSince1970)"
+        case nil: app.focus.map { "focus-\($0.isSite ? "site" : "app")-\($0.label)" } ?? "week"
         }
     }
 
     private var footer: some View {
         HStack(alignment: .top) {
-            stat("Tracked", DurationFormat.compact(vm.trackedSeconds))
+            stat("Daily average", vm.activeDays > 0 ? DurationFormat.compact(vm.trackedSeconds / Double(vm.activeDays)) : "–",
+                 help: vm.activeDays == 1 ? "Over 1 day with activity" : "Over \(vm.activeDays) days with activity")
             stat("Apps", "\(vm.usage?.apps.count ?? 0)")
             stat("Websites", "\(vm.usage?.sites.count ?? 0)")
         }
@@ -39,12 +52,56 @@ struct InspectorView: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1).padding(.horizontal, 18) }
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
+    private func stat(_ label: String, _ value: String, help: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
-            Text(value).font(.system(size: 15, weight: .bold))
+            Text(value).font(Theme.figures(15, weight: .bold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .help(help ?? "")
+    }
+}
+
+/// Small "‹ Week" link that steps back out of a day, hour or highlighted app.
+private struct BackLink: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(Theme.accent)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(title) (Esc)")
+    }
+}
+
+/// Section title, headline and muted subtitle shared by every inspector page.
+private struct InspectorHeader<Title: View>: View {
+    let section: String
+    let subtitle: String?
+    @ViewBuilder var title: Title
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionLabel(section)
+            title
+            if let subtitle {
+                Text(subtitle).font(Theme.figures(12)).foregroundStyle(Theme.ink3)
+            }
+        }
+    }
+}
+
+private struct EmptyNote: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -54,43 +111,39 @@ private struct DetailList: View {
 
     var body: some View {
         let top = max(1, stat.details.first?.seconds ?? 1)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(stat.details, id: \.self) { d in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(d.title).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(DurationFormat.compact(d.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                        Text(d.title).lineLimit(1).truncationMode(.middle).help(d.title)
+                        Spacer(minLength: 8)
+                        Text(DurationFormat.compact(d.seconds)).font(Theme.figures(12)).foregroundStyle(Theme.ink3)
                     }
                     .font(.system(size: 12))
-                    ValueBar(fraction: d.seconds / top, color: Color(hex: stat.key.colorHex), height: 4)
+                    ValueBar(fraction: d.seconds / top, color: Theme.usage(stat.key).opacity(0.75), height: 4)
                 }
             }
         }
     }
 }
 
-/// Websites visited within one app, with clickable time bars.
-private struct SiteList: View {
-    let sites: [UsageStat]
-    let select: (UsageStat) -> Void
+/// A list of apps or sites; clicking one highlights it across the week.
+private struct UsageList: View {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var vm: ReviewModel
+    let items: [UsageStat]
+    var weight: Font.Weight = .regular
+    var caption: (UsageStat) -> String? = { _ in nil }
 
     var body: some View {
-        let top = max(1, sites.first?.seconds ?? 1)
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(sites) { site in
-                Button { select(site) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            UsageLabel(key: site.key, size: 12)
-                            Spacer()
-                            Text(DurationFormat.compact(site.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-                        }
-                        ValueBar(fraction: site.seconds / top, color: Color(hex: site.key.colorHex), height: 4)
-                    }
-                    .contentShape(Rectangle())
+        let top = items.first?.seconds ?? 1
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(items) { s in
+                UsageRow(stat: s, top: top, weight: weight, caption: caption(s),
+                         help: "Highlight \(s.key.label) across the week") {
+                    vm.selection = nil
+                    app.focus = s.key
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -98,36 +151,24 @@ private struct SiteList: View {
 
 // MARK: - Nothing selected
 
-/// The visible week's apps and sites; click one to highlight it across the week.
+/// The visible week's apps; click one to highlight it across the week.
 struct RangeSummary: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
 
     var body: some View {
         let items = Array((vm.usage?.apps ?? []).prefix(12))
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel("This week")
-            Text(DurationFormat.compact(vm.trackedSeconds) + " tracked").font(.system(size: 16, weight: .bold))
+        VStack(alignment: .leading, spacing: 14) {
+            InspectorHeader(section: app.isShowingCurrentWeek ? "This week" : "Week", subtitle: nil) {
+                Text(DurationFormat.compact(vm.trackedSeconds) + " tracked").font(Theme.figures(16, weight: .bold))
+            }
             if items.isEmpty {
-                Text("Nothing was recorded here. Tokie records the app and window in front while TokieHelper runs.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                EmptyNote(text: app.isShowingCurrentWeek
+                    ? "Nothing recorded yet this week. Tokie records the app and window in front while TokieHelper runs."
+                    : "Nothing was recorded this week.")
             } else {
-                let top = max(1, items.first?.seconds ?? 1)
-                ForEach(items) { s in
-                    Button { app.focus = s.key } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                UsageLabel(key: s.key, size: 12)
-                                Spacer()
-                                Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-                            }
-                            ValueBar(fraction: s.seconds / top, color: Color(hex: s.key.colorHex), height: 4)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Text("Click an app to inspect or highlight it across the week.")
+                UsageList(vm: vm, items: items)
+                Text("Click an app, a day or an hour for details.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
         }
@@ -137,45 +178,28 @@ struct RangeSummary: View {
 // MARK: - Day & Hour
 
 struct DayInspector: View {
-    @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
     let dayStart: Date
 
     var body: some View {
         let report = vm.dayReport(for: dayStart)
         let items = Array((report?.apps ?? []).prefix(12))
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel("Day")
-            Text(DateText.long(dayStart)).font(.system(size: 16, weight: .bold))
-            Text("\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked")
-                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-            if items.isEmpty {
-                Text("Nothing tracked on this day.").font(.system(size: 12)).foregroundStyle(Theme.muted)
-            } else {
-                let top = max(1, items.first?.seconds ?? 1)
-                ForEach(items) { s in
-                    Button { app.focus = s.key; vm.selection = nil } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                UsageLabel(key: s.key, size: 12)
-                                Spacer()
-                                Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-                            }
-                            ValueBar(fraction: s.seconds / top, color: Color(hex: s.key.colorHex), height: 4)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            BackLink(title: "Week summary") { vm.selection = nil }
+            InspectorHeader(section: Calendar.current.isDateInToday(dayStart) ? "Today" : "Day",
+                            subtitle: "\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked") {
+                Text(DateText.long(dayStart)).font(.system(size: 16, weight: .bold))
             }
-            Button { vm.selection = nil } label: { Text("Back to week summary").frame(maxWidth: .infinity) }
-                .buttonStyle(SecondaryButtonStyle())
+            if items.isEmpty {
+                EmptyNote(text: "Nothing tracked on this day.")
+            } else {
+                UsageList(vm: vm, items: items)
+            }
         }
     }
 }
 
 struct HourInspector: View {
-    @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
     let dayStart: Date
     let hour: Int
@@ -183,36 +207,17 @@ struct HourInspector: View {
     var body: some View {
         let report = vm.hourReport(dayStart: dayStart, hour: hour)
         let items = report?.apps ?? []
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(DateText.long(dayStart))
-            Text(String(format: "%02d:00 – %02d:00", hour, hour + 1)).font(.system(size: 16, weight: .bold))
-            Text("\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked")
-                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-            if items.isEmpty {
-                Text("Nothing tracked in this hour.").font(.system(size: 12)).foregroundStyle(Theme.muted)
-            } else {
-                let top = max(1, items.first?.seconds ?? 1)
-                ForEach(items) { s in
-                    Button { app.focus = s.key; vm.selection = nil } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                UsageLabel(key: s.key, size: 12, weight: .medium)
-                                Spacer()
-                                Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-                            }
-                            ValueBar(fraction: s.seconds / top, color: Color(hex: s.key.colorHex), height: 4)
-                            if let d = s.details.first {
-                                Text(d.title).font(.system(size: 11)).foregroundStyle(Theme.muted)
-                                    .lineLimit(1).truncationMode(.middle)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            BackLink(title: "Week summary") { vm.selection = nil }
+            InspectorHeader(section: DateText.long(dayStart),
+                            subtitle: "\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked") {
+                Text(DateText.hourSpan(hour)).font(Theme.figures(16, weight: .bold))
             }
-            Button { vm.selection = nil } label: { Text("Back to week summary").frame(maxWidth: .infinity) }
-                .buttonStyle(SecondaryButtonStyle())
+            if items.isEmpty {
+                EmptyNote(text: "Nothing tracked in this hour.")
+            } else {
+                UsageList(vm: vm, items: items, weight: .medium) { $0.details.first?.title }
+            }
         }
     }
 }
@@ -227,26 +232,66 @@ struct UsageInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionLabel(key.isSite ? "Website" : "App")
-            UsageLabel(key: key, size: 16, weight: .bold)
+            BackLink(title: "All activity") { app.focus = nil }
             if let s = vm.stat(for: key) {
-                Text("\(DurationFormat.compact(s.seconds)) · \(percent(s.seconds)) of tracked time")
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-                if key.isSite {
+                InspectorHeader(section: key.isSite ? "Website" : "App",
+                                subtitle: "\(DurationFormat.compact(s.seconds)) · \(percent(s.seconds)) of tracked time") {
+                    UsageLabel(key: key, size: 16, weight: .bold)
+                }
+                if key.isSite, !s.apps.isEmpty {
                     Text("In " + s.apps.joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                } else if let appSites = vm.usage?.sitesByApp[key.label], !appSites.isEmpty {
+                }
+                byDay
+                if !key.isSite, let appSites = vm.usage?.sitesByApp[key.label], !appSites.isEmpty {
                     SectionLabel("Websites")
-                    SiteList(sites: appSites) { app.focus = $0.key }
+                    UsageList(vm: vm, items: appSites)
                 }
                 if !s.details.isEmpty {
                     SectionLabel(key.isSite ? "Pages" : "Windows")
                     DetailList(stat: s)
                 }
             } else {
-                Text("No time here in this week.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                InspectorHeader(section: key.isSite ? "Website" : "App", subtitle: nil) {
+                    UsageLabel(key: key, size: 16, weight: .bold)
+                }
+                EmptyNote(text: "No time here in this week.")
             }
-            Button { app.focus = nil } label: { Text("Show all activity").frame(maxWidth: .infinity) }
-                .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    /// Seven small columns: how much of each day went to this app or site.
+    private var byDay: some View {
+        let days = vm.hourlyDays.map { d in
+            (start: d.day.start, seconds: d.hours.reduce(0.0) { acc, h in
+                acc + h.slices.filter { $0.matches(key) }.reduce(0.0) { $0 + $1.seconds }
+            })
+        }
+        let top = max(1, days.map(\.seconds).max() ?? 1)
+        let color = Theme.usage(key)
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("By day")
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(days, id: \.start) { d in
+                    VStack(spacing: 4) {
+                        ZStack(alignment: .bottom) {
+                            RoundedRectangle(cornerRadius: 3).fill(Theme.track)
+                            if d.seconds > 0 {
+                                RoundedRectangle(cornerRadius: 3).fill(color)
+                                    .frame(height: max(3, 44 * d.seconds / top))
+                            }
+                        }
+                        .frame(height: 44)
+                        .opacity(d.start > vm.now ? 0.45 : 1)
+                        Text(DateText.weekdayShort(d.start))
+                            .font(.system(size: 10, weight: Calendar.current.isDateInToday(d.start) ? .semibold : .regular))
+                            .foregroundStyle(Calendar.current.isDateInToday(d.start) ? Theme.accent : Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .help("\(DateText.long(d.start)) · \(d.seconds > 0 ? DurationFormat.compact(d.seconds) : "none")")
+                    .onTapGesture { vm.selection = .day(d.start) }
+                }
+            }
         }
     }
 

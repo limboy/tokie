@@ -14,10 +14,17 @@ struct DayHourlyChart: View {
     private static let topHeadroom: CGFloat = 7
     private static let axisLabelH: CGFloat = 15
     private static let yAxisW: CGFloat = 34
-    private static let otherColor = Color(light: 0xC4C4CC, dark: 0x62626C)
 
     private var day: DayRange { dayUsage.day }
     private var isToday: Bool { Calendar.current.isDateInToday(day.start) }
+    /// Days that haven't started yet can't hold activity: they're drawn faded and don't respond to clicks.
+    private var isFuture: Bool { day.start > vm.now }
+
+    /// Hours that have at least begun (all of them on past days, none on future days).
+    private func hasStarted(_ hour: Int) -> Bool {
+        guard let start = Calendar.current.date(byAdding: .hour, value: hour, to: day.start) else { return true }
+        return start <= vm.now
+    }
     private var isDaySelected: Bool { vm.selection == .day(day.start) }
 
     private var selectedHourInDay: Int? {
@@ -40,6 +47,9 @@ struct DayHourlyChart: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(isDaySelected ? Theme.accentBorder : .clear, lineWidth: 1)
         )
+        .opacity(isFuture ? 0.45 : 1)
+        .allowsHitTesting(!isFuture)
+        .animation(.easeOut(duration: 0.15), value: isDaySelected)
     }
 
     // MARK: Day Header
@@ -61,13 +71,14 @@ struct DayHourlyChart: View {
                         .background(Capsule().fill(Theme.accentBg))
                 }
                 Spacer()
-                Text(dayUsage.totalSeconds > 0 ? DurationFormat.compact(dayUsage.totalSeconds) : "0m")
-                    .font(.system(size: 11, design: .monospaced))
+                Text(dayUsage.totalSeconds > 0 ? DurationFormat.compact(dayUsage.totalSeconds) : "–")
+                    .font(Theme.figures(11, weight: .medium))
                     .foregroundStyle(dayUsage.totalSeconds > 0 ? Theme.ink3 : Theme.muted)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(isDaySelected ? "Back to the week summary" : "Show \(DateText.long(day.start))")
         .padding(.trailing, Self.yAxisW)
     }
 
@@ -91,10 +102,11 @@ struct DayHourlyChart: View {
                                 if inside { hoveredHour = h } else if hoveredHour == h { hoveredHour = nil }
                             }
                             .onTapGesture {
+                                guard hasStarted(h) else { return }
                                 let target = ReviewModel.Selection.hour(day.start, h)
                                 vm.selection = (vm.selection == target) ? nil : target
                             }
-                            .help(hourTooltip(bucket))
+                            .help(hasStarted(h) ? hourTooltip(bucket) : "")
                     }
                 }
                 .frame(width: plotW, height: Self.topHeadroom + Self.plotH, alignment: .topLeading)
@@ -111,7 +123,7 @@ struct DayHourlyChart: View {
         // 1. Hover / selected hour column tint
         for h in 0..<24 {
             let isSel = selectedHourInDay == h
-            let isHov = hoveredHour == h
+            let isHov = hoveredHour == h && hasStarted(h)
             guard isSel || isHov else { continue }
             let colRect = CGRect(x: CGFloat(h) * slotW, y: originY, width: slotW, height: plotH)
             ctx.fill(Path(colRect), with: .color(isSel ? Theme.accent.opacity(0.14) : Theme.ink.opacity(0.045)))
@@ -175,22 +187,35 @@ struct DayHourlyChart: View {
             }
         }
 
-        // 5. X-axis labels (00, 06, 12, 18)
+        // 5. "Now" marker on today
+        if isToday {
+            let elapsed = vm.now.timeIntervalSince(day.start) / 3600
+            if elapsed >= 0 && elapsed < 24 {
+                let x = (CGFloat(elapsed) * slotW).rounded() + 0.5
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: originY))
+                line.addLine(to: CGPoint(x: x, y: bottomY))
+                ctx.stroke(line, with: .color(Theme.now.opacity(0.85)), lineWidth: 1)
+                ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: originY - 3, width: 6, height: 6)), with: .color(Theme.now))
+            }
+        }
+
+        // 6. X-axis labels (00, 06, 12, 18)
         for h in stride(from: 0, through: 18, by: 6) {
             let label = String(format: "%02d", h)
             let x = CGFloat(h) * slotW + 4
-            let text = Text(label).font(.system(size: 10)).foregroundStyle(Theme.muted)
+            let text = Text(label).font(Theme.figures(10)).foregroundStyle(Theme.muted)
             ctx.draw(text, at: CGPoint(x: x, y: bottomY + 1), anchor: .topLeading)
         }
 
-        // 6. Right Y-axis labels (60m, 30m, 0)
+        // 7. Right Y-axis labels (60m, 30m, 0)
         let yLabels: [(String, CGFloat)] = [
             ("60m", originY),
             ("30m", originY + plotH * 0.5),
             ("0", bottomY),
         ]
         for (label, y) in yLabels {
-            let text = Text(label).font(.system(size: 10)).foregroundStyle(Theme.muted)
+            let text = Text(label).font(Theme.figures(10)).foregroundStyle(Theme.muted)
             ctx.draw(text, at: CGPoint(x: plotW + 6, y: y), anchor: .leading)
         }
     }
@@ -209,7 +234,7 @@ struct DayHourlyChart: View {
                 if slice.matches(focus) { matched += slice.seconds } else { rest += slice.seconds }
             }
             var out: [BarSegment] = []
-            if matched > 0 { out.append(BarSegment(color: Color(hex: focus.colorHex), seconds: matched)) }
+            if matched > 0 { out.append(BarSegment(color: Theme.usage(focus), seconds: matched)) }
             if rest > 0 { out.append(BarSegment(color: Theme.track, seconds: rest)) }
             return out
         }
@@ -227,7 +252,7 @@ struct DayHourlyChart: View {
         }
 
         if byKey.count <= 4 {
-            return byKey.sorted(by: rankOrder).map { BarSegment(color: Color(hex: $0.key.colorHex), seconds: $0.value) }
+            return byKey.sorted(by: rankOrder).map { BarSegment(color: Theme.usage($0.key), seconds: $0.value) }
         }
 
         let bySeconds = byKey.sorted { a, b in
@@ -236,8 +261,8 @@ struct DayHourlyChart: View {
         }
         let top3 = bySeconds.prefix(3).sorted(by: rankOrder)
         let otherSecs = bySeconds.dropFirst(3).reduce(0.0) { $0 + $1.value }
-        var out = top3.map { BarSegment(color: Color(hex: $0.key.colorHex), seconds: $0.value) }
-        if otherSecs > 0 { out.append(BarSegment(color: Self.otherColor, seconds: otherSecs)) }
+        var out = top3.map { BarSegment(color: Theme.usage($0.key), seconds: $0.value) }
+        if otherSecs > 0 { out.append(BarSegment(color: Theme.other, seconds: otherSecs)) }
         return out
     }
 
@@ -255,8 +280,7 @@ struct DayHourlyChart: View {
     }
 
     private func hourTooltip(_ bucket: HourBucket) -> String {
-        let h = bucket.hour
-        let span = String(format: "%02d:00 – %02d:00", h, h + 1)
+        let span = DateText.hourSpan(bucket.hour)
         guard bucket.totalSeconds > 0 else { return "\(span) · No activity" }
         var merged: [UsageKey: Double] = [:]
         for s in bucket.slices { merged[.app(s.appName), default: 0] += s.seconds }

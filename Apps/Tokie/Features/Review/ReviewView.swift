@@ -20,6 +20,12 @@ struct ReviewView: View {
                     .background(Theme.panel)
             }
         }
+        // Esc steps back out: first the selected day or hour, then the highlighted app.
+        .onEscapeKey {
+            if vm.selection != nil { vm.selection = nil; return true }
+            if app.focus != nil { app.focus = nil; return true }
+            return false
+        }
         .onAppear { vm.attach(app) }
         .onChange(of: app.focus) { _, _ in vm.selection = nil }
         .task(id: LoadKey(day: app.reviewDay, version: app.dataVersion)) {
@@ -33,13 +39,17 @@ struct ReviewView: View {
     private var header: some View {
         HStack(spacing: 12) {
             HStack(spacing: 4) {
-                IconButton(systemName: "chevron.left", label: "Previous week") { shiftWeek(-1) }
-                Button("This week") { app.reviewDay = Calendar.current.startOfDay(for: Date()) }
+                IconButton(systemName: "chevron.left", label: "Previous week (⌘[)") { shiftWeek(-1) }
+                Button("This week") { app.showCurrentWeek() }
                     .buttonStyle(SmallBorderedButtonStyle())
-                IconButton(systemName: "chevron.right", label: "Next week") { shiftWeek(1) }
+                    .disabled(app.isShowingCurrentWeek)
+                    .help("Jump to this week (⌘T)")
+                IconButton(systemName: "chevron.right", label: "Next week (⌘])") { shiftWeek(1) }
+                    .disabled(app.isShowingCurrentWeek)
             }
             Text(vm.range.map(DateText.range) ?? DateText.long(app.reviewDay))
                 .font(.system(size: 18, weight: .bold)).tracking(-0.2)
+                .lineLimit(1)
                 .allowsHitTesting(false)
             Spacer(minLength: 8)
             if let key = app.focus { focusChip(key) }
@@ -50,6 +60,7 @@ struct ReviewView: View {
         .padding(.leading, 94)
         .padding(.trailing, 12)
         .padding(.vertical, 12)
+        .animation(.easeOut(duration: 0.15), value: app.focus)
         .background(WindowDragArea())
     }
 
@@ -57,23 +68,23 @@ struct ReviewView: View {
     private func focusChip(_ key: UsageKey) -> some View {
         HStack(spacing: 6) {
             UsageLabel(key: key, size: 12, weight: .semibold)
-            Text(DurationFormat.compact(vm.stat(for: key)?.seconds ?? 0)).font(.system(size: 12, design: .monospaced))
+            Text(DurationFormat.compact(vm.stat(for: key)?.seconds ?? 0)).font(Theme.figures(12))
                 .foregroundStyle(Theme.ink3)
             Button { app.focus = nil } label: {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.muted)
                     .frame(width: 16, height: 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Show all activity")
+            .help("Show all activity (Esc)")
+            .accessibilityLabel("Show all activity")
         }
         .padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
         .background(RoundedRectangle(cornerRadius: 7).fill(Theme.accentBg))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.accentBorder))
     }
 
-    private func shiftWeek(_ n: Int) {
-        app.reviewDay = Calendar.current.date(byAdding: .day, value: n * 7, to: app.reviewDay) ?? app.reviewDay
-    }
+    private func shiftWeek(_ n: Int) { app.shiftWeek(n) }
 
     // MARK: Week Charts
 
@@ -100,7 +111,9 @@ private struct TrackingStatusPill: View {
         HStack(spacing: 8) {
             Circle().fill(dotColor).frame(width: 7, height: 7)
             Text(title).font(.system(size: 12, weight: .medium))
-            if let h = app.helper {
+            if !app.helperChecked {
+                EmptyView()
+            } else if let h = app.helper {
                 if h.paused {
                     Button("Resume") { app.helperCall("resume") }
                         .buttonStyle(.plain)
@@ -132,13 +145,15 @@ private struct TrackingStatusPill: View {
     }
 
     private var dotColor: Color {
+        guard app.helperChecked else { return Theme.gray }
         guard let h = app.helper else { return Theme.red }
         return h.paused ? Theme.amber : Theme.green
     }
 
     private var title: String {
+        guard app.helperChecked else { return "Connecting…" }
         guard let h = app.helper else { return "Not tracking" }
-        if h.paused { return h.pausedUntil.map { "Paused until \(TimeFormat.clock(Date(unix: $0)))" } ?? "Paused" }
+        if h.paused { return h.pausedUntil.map { "Paused until \(DateText.time(Date(unix: $0)))" } ?? "Paused" }
         return h.idle ? "Idle" : "Tracking"
     }
 

@@ -37,6 +37,9 @@ final class HelperModel: ObservableObject {
         currentTitle = snap.title
         guard full || now.timeIntervalSince(lastFull) > 30 else { return }
         lastFull = now
-        usage = try? store.usage(DayRange.day(containing: now))
+        store.loadUsageColors()
+        let report = try? store.usage(DayRange.day(containing: now))
+        if let report { store.assignUsageColors((report.apps + report.sites).map(\.key.label)) }
+        usage = report
     }
 }

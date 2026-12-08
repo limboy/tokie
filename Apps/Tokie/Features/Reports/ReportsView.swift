@@ -71,7 +71,9 @@ struct ReportsView: View {
         }
         .task(id: LoadKey(start: range.start, end: range.end, version: app.dataVersion)) {
             activities = (try? app.store.activities(from: range.start, to: range.end)) ?? []
-            report = UsageReport.compute(range: range, activities: activities)
+            let r = UsageReport.compute(range: range, activities: activities)
+            app.store.assignUsageColors((r.apps + r.sites).map(\.key.label))
+            report = r
         }
     }
 
@@ -97,7 +99,7 @@ struct ReportsView: View {
 
     private var summary: some View {
         HStack(spacing: 16) {
-            stat("Tracked", DurationFormat.padded(report?.trackedSeconds ?? 0))
+            stat("Tracked", DurationFormat.compact(report?.trackedSeconds ?? 0))
             stat("Apps", "\(report?.apps.count ?? 0)")
             stat("Websites", "\(report?.sites.count ?? 0)")
         }
@@ -106,7 +108,7 @@ struct ReportsView: View {
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.system(size: 12)).foregroundStyle(Theme.muted)
-            Text(value).font(.system(size: 22, weight: .bold)).tracking(-0.4)
+            Text(value).font(Theme.figures(22, weight: .bold)).tracking(-0.4)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,7 +137,10 @@ struct ReportsView: View {
                 let open = expanded.contains(s.key)
                 VStack(alignment: .leading, spacing: 0) {
                     Button {
-                        if open { expanded.remove(s.key) } else { expanded.insert(s.key) }
+                        guard !s.details.isEmpty else { return }
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            if open { expanded.remove(s.key) } else { expanded.insert(s.key) }
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             HStack(spacing: 6) {
@@ -146,24 +151,25 @@ struct ReportsView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             HStack(spacing: 8) {
-                                ValueBar(fraction: s.seconds / tracked, color: Color(hex: s.key.colorHex), height: 6)
-                                Text("\(Int((s.seconds / tracked * 100).rounded()))%").font(.system(size: 11, design: .monospaced))
+                                ValueBar(fraction: s.seconds / tracked, color: Theme.usage(s.key), height: 6)
+                                Text("\(Int((s.seconds / tracked * 100).rounded()))%").font(Theme.figures(11))
                                     .foregroundStyle(Theme.ink3).frame(width: 34, alignment: .trailing)
                             }
                             .frame(width: 160)
-                            Text(DurationFormat.padded(s.seconds)).font(.system(size: 12, design: .monospaced))
+                            Text(DurationFormat.compact(s.seconds)).font(Theme.figures(12, weight: .medium))
                                 .frame(width: 70, alignment: .trailing)
                         }
                         .padding(.horizontal, 14).frame(height: 38)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TableRowStyle())
                     if open {
                         ForEach(s.details, id: \.self) { d in
                             HStack(spacing: 12) {
                                 Text(d.title).font(.system(size: 12)).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.middle)
+                                    .help(d.title)
                                     .padding(.leading, 34).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(DurationFormat.padded(d.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                                Text(DurationFormat.compact(d.seconds)).font(Theme.figures(12)).foregroundStyle(Theme.ink3)
                                     .frame(width: 70, alignment: .trailing)
                             }
                             .padding(.horizontal, 14).frame(height: 28)
@@ -241,6 +247,21 @@ struct ReportsView: View {
             do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
                 Task { @MainActor in app.alert = AppAlert(title: "Export failed", message: error.localizedDescription) }
             }
+        }
+    }
+}
+
+/// Full-width table row with a hover wash and no rounded corners.
+private struct TableRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { RowBody(configuration: configuration) }
+
+    private struct RowBody: View {
+        let configuration: Configuration
+        @State private var hovered = false
+        var body: some View {
+            configuration.label
+                .background(hovered || configuration.isPressed ? Theme.panel : .clear)
+                .onHover { hovered = $0 }
         }
     }
 }

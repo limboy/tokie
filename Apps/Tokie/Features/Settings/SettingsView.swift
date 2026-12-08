@@ -11,8 +11,12 @@ struct SettingsView: View {
                 ForEach(AppModel.SettingsTab.allCases) { t in
                     let on = app.settingsTab == t
                     Button { app.settingsTab = t } label: {
-                        Text(t.rawValue).font(.system(size: 13, weight: on ? .semibold : .medium))
-                            .foregroundStyle(on ? Theme.ink : Theme.muted)
+                        // The hidden semibold copy reserves the selected width, so tabs don't shift when switching.
+                        Text(t.rawValue).font(.system(size: 13, weight: .semibold)).hidden()
+                            .overlay {
+                                Text(t.rawValue).font(.system(size: 13, weight: on ? .semibold : .medium))
+                                    .foregroundStyle(on ? Theme.ink : Theme.muted)
+                            }
                             .padding(.vertical, 10)
                             .overlay(alignment: .bottom) { Rectangle().fill(on ? Theme.ink : .clear).frame(height: 2) }
                             .contentShape(Rectangle())
@@ -389,8 +393,8 @@ struct CLITab: View {
                 Text("Not installed. The link points at the copy inside Tokie.app, so it updates with the app.")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
-            CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week")
-                .frame(height: 110)
+            CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week",
+                      copyable: true, scrolls: false)
             HStack {
                 Button(linkTarget == nil ? "Install CLI link" : "Reinstall CLI link", action: install)
                     .buttonStyle(SecondaryButtonStyle(height: 30))

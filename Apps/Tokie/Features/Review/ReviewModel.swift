@@ -27,6 +27,9 @@ final class ReviewModel: ObservableObject {
 
     var trackedSeconds: Double { usage?.trackedSeconds ?? 0 }
 
+    /// Days in the visible week with any tracked time (for the daily average).
+    var activeDays: Int { hourlyDays.filter { $0.totalSeconds > 0 }.count }
+
     /// Time in one app or site over the visible week.
     func stat(for key: UsageKey) -> UsageStat? {
         switch key {
@@ -74,7 +77,10 @@ final class ReviewModel: ObservableObject {
         guard let range, let store = app.store else { return }
         now = Date()
         activities = (try? store.activities(from: range.start, to: range.end)) ?? []
-        usage = UsageReport.compute(range: range, activities: activities)
+        let report = UsageReport.compute(range: range, activities: activities)
+        // Busiest apps first, so the ones you see most get their own colors.
+        store.assignUsageColors((report.apps + report.sites).map(\.key.label))
+        usage = report
         weekRank = Dictionary(uniqueKeysWithValues: (usage?.apps ?? []).enumerated().map { ($1.key, $0) })
         hourlyDays = HourlyDayUsage.compute(days: days, activities: activities)
         if let sel = selection, !exists(sel) { selection = nil }

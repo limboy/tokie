@@ -29,17 +29,71 @@ public enum UsageKey: Hashable, Sendable {
 
     /// Stable color for this app or site.
     public var colorHex: String { UsagePalette.hex(for: label) }
+    /// The same color stepped for dark appearance.
+    public var darkColorHex: String { UsagePalette.darkHex(for: label) }
 }
 
+/// Colors for apps and websites.
+///
+/// Each name gets a palette slot that is stored in the database (`usage_colors` in `app_metadata`), handed
+/// out least-used-first, so the first ten apps and sites you use never share a color, and a name keeps its
+/// color everywhere and forever. Names that haven't been assigned yet fall back to a stable hash.
 public enum UsagePalette {
-    static let colors = ["#4C6EF5", "#F08C00", "#7048E8", "#2F9E44", "#E64980", "#1098AD",
-                         "#D9480F", "#5C7CFA", "#AE3EC9", "#0CA678", "#E8590C", "#3B5BDB"]
+    /// Ten clearly different hues (blue, orange, aqua, yellow, pink, green, violet, red, cyan, grape),
+    /// checked for lightness, chroma, normal-vision and color-blind separation on a white surface.
+    static let colors = ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC",
+                         "#008A17", "#6A4CE2", "#EC4647", "#0FA3C2", "#B24AD1"]
+    /// The same hues stepped for a dark surface (index-aligned with `colors`).
+    static let darkColors = ["#338CED", "#E76624", "#00A888", "#D28E05", "#E24D8B",
+                             "#0AAC23", "#9887EF", "#EB6263", "#1896B3", "#B55AD6"]
 
-    /// FNV-1a, so the same name gets the same color in every process and on every launch.
-    public static func hex(for s: String) -> String {
+    static let metadataKey = "usage_colors"
+
+    private final class Assignments: @unchecked Sendable {
+        let lock = NSLock()
+        var slots: [String: Int] = [:]
+    }
+    private static let assignments = Assignments()
+
+    public static func hex(for s: String) -> String { colors[index(for: s)] }
+
+    /// The dark-appearance step of `hex(for:)`.
+    public static func darkHex(for s: String) -> String { darkColors[index(for: s)] }
+
+    static func index(for s: String) -> Int {
+        let k = s.lowercased()
+        let stored = assignments.lock.withLock { assignments.slots[k] }
+        if let stored, colors.indices.contains(stored) { return stored }
+        return hashIndex(k)
+    }
+
+    /// FNV-1a, so an unassigned name gets the same color in every process and on every launch.
+    static func hashIndex(_ lowercased: String) -> Int {
         var h: UInt64 = 0xcbf29ce484222325
-        for b in s.lowercased().utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
-        return colors[Int(h % UInt64(colors.count))]
+        for b in lowercased.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return Int(h % UInt64(colors.count))
+    }
+
+    /// Current in-memory assignments (lowercased name → slot).
+    static var current: [String: Int] { assignments.lock.withLock { assignments.slots } }
+
+    static func apply(_ slots: [String: Int]) { assignments.lock.withLock { assignments.slots = slots } }
+
+    /// Give each unassigned name (most important first) the least-used slot, earliest in palette order on ties:
+    /// the order is tuned so neighbouring slots stay apart, which matters most for the busiest apps.
+    static func assigning(_ names: [String], to existing: [String: Int]) -> [String: Int] {
+        var map = existing
+        var use = Array(repeating: 0, count: colors.count)
+        for v in map.values where use.indices.contains(v) { use[v] += 1 }
+        for name in names {
+            let k = name.lowercased()
+            guard !k.isEmpty, map[k] == nil else { continue }
+            let fewest = use.min() ?? 0
+            let slot = use.firstIndex(of: fewest) ?? hashIndex(k)
+            map[k] = slot
+            use[slot] += 1
+        }
+        return map
     }
 }
 

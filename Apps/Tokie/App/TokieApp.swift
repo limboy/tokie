@@ -19,12 +19,14 @@ struct TokieApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Go") {
-                Button("Previous Week") { model.reviewDay = Calendar.current.date(byAdding: .day, value: -7, to: model.reviewDay) ?? model.reviewDay }
+                Button("Previous Week") { model.shiftWeek(-1) }
                     .keyboardShortcut("[", modifiers: .command)
-                Button("Next Week") { model.reviewDay = Calendar.current.date(byAdding: .day, value: 7, to: model.reviewDay) ?? model.reviewDay }
+                Button("Next Week") { model.shiftWeek(1) }
                     .keyboardShortcut("]", modifiers: .command)
-                Button("This Week") { model.reviewDay = Calendar.current.startOfDay(for: Date()) }
+                    .disabled(model.isShowingCurrentWeek)
+                Button("This Week") { model.showCurrentWeek() }
                     .keyboardShortcut("t", modifiers: .command)
+                    .disabled(model.isShowingCurrentWeek)
             }
             CommandGroup(replacing: .appSettings) {
                 OpenSettingsMenuButton()

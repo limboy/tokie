@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TokieCore
 
 /// Visual language from the prototype (docs/design/tokie-gui-prototype/README.md), with dark-mode pairs.
 enum Theme {
@@ -12,7 +13,6 @@ enum Theme {
     static let gridLine = Color(light: 0xEFEFF2, dark: 0x2A2A30)
     static let canvas = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let panel = Color(light: 0xFAFAFB, dark: 0x202023)
-    static let sidebar = Color(light: 0xF1F1F3, dark: 0x19191B)
     static let segmentBg = Color(light: 0xF1F1F3, dark: 0x2C2C30)
     static let segmentOn = Color(light: 0xFFFFFF, dark: 0x48484F)
     static let selectedRow = Color(light: 0xE2E2E7, dark: 0x33333A)
@@ -20,7 +20,6 @@ enum Theme {
     static let accent = Color(light: 0x3B5BDB, dark: 0x7D95FF)
     static let accentBg = Color(light: 0xEDF2FF, dark: 0x22294A)
     static let accentBorder = Color(light: 0xBAC8FF, dark: 0x3B4A8C)
-    static let selectedProject = Color(light: 0xE7ECFF, dark: 0x262E52)
     static let primaryButton = Color(light: 0x1D1D1F, dark: 0xF2F2F4)
     static let primaryButtonText = Color(light: 0xFFFFFF, dark: 0x1D1D1F)
     static let green = Color(hex: "#2F9E44")
@@ -29,22 +28,28 @@ enum Theme {
     static let gray = Color(hex: "#ADB5BD")
     static let now = Color(hex: "#E03131")
 
-    static let swatches = ["#3B82F6", "#F08C00", "#9C36B5", "#0CA678", "#E64980", "#868E96", "#2F9E44", "#1D1D1F"]
+    /// Neutral fill for the "everything else" segment of a stacked bar.
+    static let other = Color(light: 0xC4C4CC, dark: 0x62626C)
 
-    /// Darker "ink" variant of a project color for labels on tinted fills.
-    static func inkColor(_ hex: String) -> Color {
-        let c = NSColor(hex: hex)
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return dark ? c.blended(withFraction: 0.45, of: .white) ?? c : c.blended(withFraction: 0.5, of: .black) ?? c
-        })
+    /// Durations and counts: the system face with tabular digits so columns line up without
+    /// the slashed zeros and wide letterforms of a monospaced face.
+    static func figures(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight).monospacedDigit()
     }
 
-    static let mono = Font.system(size: 11, design: .monospaced)
+    /// An app's or website's stable color, stepped for the current appearance.
+    static func usage(_ key: UsageKey) -> Color { Color(light: key.colorHex, dark: key.darkColorHex) }
 }
 
 extension Color {
     init(hex: String) { self.init(nsColor: NSColor(hex: hex)) }
+
+    init(light: String, dark: String) {
+        let l = NSColor(hex: light), d = NSColor(hex: dark)
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? d : l
+        })
+    }
 
     init(light: UInt32, dark: UInt32) {
         self.init(nsColor: NSColor(name: nil) { appearance in
@@ -101,27 +106,46 @@ struct SegmentedPicker<T: Hashable>: View {
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = 34
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Theme.primaryButtonText)
-            .padding(.horizontal, 14)
-            .frame(height: height)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.primaryButton.opacity(configuration.isPressed ? 0.8 : 1)))
-            .contentShape(Rectangle())
+        StyledButton(configuration: configuration, height: height, primary: true, horizontalPadding: 14)
     }
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
     var height: CGFloat = 34
+    var horizontalPadding: CGFloat = 12
     func makeBody(configuration: Configuration) -> some View {
+        StyledButton(configuration: configuration, height: height, primary: false, horizontalPadding: horizontalPadding)
+    }
+}
+
+/// Shared body for the primary (filled) and secondary (outlined) buttons, with hover, press and disabled states.
+private struct StyledButton: View {
+    let configuration: ButtonStyleConfiguration
+    let height: CGFloat
+    let primary: Bool
+    let horizontalPadding: CGFloat
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 12)
+            .font(.system(size: 13, weight: primary ? .semibold : .medium))
+            .foregroundStyle(primary ? Theme.primaryButtonText : Theme.ink)
+            .padding(.horizontal, horizontalPadding)
             .frame(height: height)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.canvas.opacity(configuration.isPressed ? 0.7 : 1)))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border2))
+            .background(RoundedRectangle(cornerRadius: 8).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(primary ? .clear : Theme.border2))
+            .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Rectangle())
+            .onHover { hovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovered)
+    }
+
+    private var fill: Color {
+        let active = isEnabled && (configuration.isPressed || hovered)
+        if primary { return Theme.primaryButton.opacity(isEnabled && configuration.isPressed ? 0.75 : active ? 0.88 : 1) }
+        if isEnabled && configuration.isPressed { return Theme.selectedRow }
+        return active ? Theme.panel : Theme.canvas
     }
 }
 
@@ -136,23 +160,12 @@ struct SectionLabel: View {
     }
 }
 
-struct ProjectDot: View {
-    let hex: String
+/// Small rounded swatch identifying an app or website.
+struct ColorDot: View {
+    let color: Color
     var size: CGFloat = 9
     var body: some View {
-        RoundedRectangle(cornerRadius: size / 3).fill(Color(hex: hex)).frame(width: size, height: size)
-    }
-}
-
-struct Card<Content: View>: View {
-    var padding: CGFloat = 16
-    @ViewBuilder var content: Content
-    var body: some View {
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
+        RoundedRectangle(cornerRadius: size / 3).fill(color).frame(width: size, height: size)
     }
 }
 

@@ -234,6 +234,36 @@ public struct TokieStore: Sendable {
         let data = try JSONEncoder().encode(s)
         try setMetadata(TokieSettings.metadataKey, String(decoding: data, as: UTF8.self))
     }
+
+    // MARK: App & website colors
+
+    /// Load stored color assignments so `UsageKey.colorHex` matches every other process.
+    public func loadUsageColors() {
+        guard let json = try? metadata(UsagePalette.metadataKey),
+              let map = try? JSONDecoder().decode([String: Int].self, from: Data(json.utf8)) else { return }
+        UsagePalette.apply(map)
+    }
+
+    /// Assign colors to names that don't have one yet (most important first) and store them.
+    /// Cheap when nothing is new; read-only databases keep the in-memory assignment only.
+    public func assignUsageColors(_ names: [String]) {
+        let known = UsagePalette.current
+        guard names.contains(where: { known[$0.lowercased()] == nil }) else { return }
+        let merged: [String: Int]? = try? db.write { db in
+            // Re-read inside the transaction so the app and the helper never overwrite each other's slots.
+            let json = try String.fetchOne(db, sql: "SELECT value FROM app_metadata WHERE key = ?",
+                                           arguments: [UsagePalette.metadataKey])
+            let stored = json.flatMap { try? JSONDecoder().decode([String: Int].self, from: Data($0.utf8)) } ?? [:]
+            let map = UsagePalette.assigning(names, to: stored)
+            if map != stored {
+                let data = try JSONEncoder().encode(map)
+                try db.execute(sql: "INSERT INTO app_metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                               arguments: [UsagePalette.metadataKey, String(decoding: data, as: UTF8.self)])
+            }
+            return map
+        }
+        UsagePalette.apply(merged ?? UsagePalette.assigning(names, to: known))
+    }
 }
 
 /// Preferences shared by the app and the helper (stored in `app_metadata`).

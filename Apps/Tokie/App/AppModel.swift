@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
     @Published var focus: UsageKey?
     @Published var helper: HelperStatus?
     @Published var helperError: String?
+    /// False until the first ping finishes, so the UI doesn't flash "Not tracking" on launch.
+    @Published var helperChecked = false
     @Published var alert: AppAlert?
     /// Bumped whenever the database changes (here or in another process) so screens reload.
     @Published var dataVersion = 0
@@ -33,6 +35,7 @@ final class AppModel: ObservableObject {
     private(set) var loadError: String?
     private var observer: DarwinNotifier.Observer?
     private var helperTimer: Timer?
+    private var lastHelperCheck = Date.distantPast
 
     init() {
         do {
@@ -52,22 +55,42 @@ final class AppModel: ObservableObject {
             }
         }
         refreshHelper()
-        helperTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshHelper() }
+        // Every 10 s normally; every 2 s while the helper is down, so a (re)starting helper shows up quickly.
+        helperTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.helper == nil || Date().timeIntervalSince(self.lastHelperCheck) >= 10 { self.refreshHelper() }
+            }
         }
     }
 
     var isReadOnly: Bool { db?.isReadOnly ?? true }
+
+    // MARK: Navigation
+
+    /// Whether the main window is showing the week that contains today (there's nothing to see after it).
+    var isShowingCurrentWeek: Bool {
+        Calendar.current.isDate(reviewDay, equalTo: Date(), toGranularity: .weekOfYear)
+    }
+
+    func shiftWeek(_ n: Int) {
+        guard n < 0 || !isShowingCurrentWeek else { return }
+        reviewDay = Calendar.current.date(byAdding: .day, value: n * 7, to: reviewDay) ?? reviewDay
+    }
+
+    func showCurrentWeek() { reviewDay = Calendar.current.startOfDay(for: Date()) }
 
     // MARK: Loading
 
     func reload() {
         guard let store else { return }
         settings = store.settings()
+        store.loadUsageColors()
         dataVersion += 1
     }
 
     func refreshHelper() {
+        lastHelperCheck = Date()
         Task {
             do {
                 let s = try await ControlSocketClient(timeout: 2).callAsync("ping", as: HelperStatus.self)
@@ -77,6 +100,7 @@ final class AppModel: ObservableObject {
                 helper = nil
                 helperError = error.localizedDescription
             }
+            helperChecked = true
         }
     }
 

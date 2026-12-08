@@ -274,6 +274,25 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         #expect(UsagePalette.hex(for: "Xcode") == UsagePalette.hex(for: "xcode"))
     }
 
+    @Test func colorAssignmentKeepsTheFirstTenDistinct() {
+        let names = ["Xcode", "Figma", "Google Chrome", "Cursor", "iA Writer", "Zoom", "Terminal", "Mail", "Preview", "Safari"]
+        let map = UsagePalette.assigning(names, to: [:])
+        #expect(Set(names.map { map[$0.lowercased()]! }).count == 10)
+        // Existing slots never move, and an eleventh name reuses a slot instead of failing.
+        let more = UsagePalette.assigning(["Slack", "xcode"], to: map)
+        #expect(more["xcode"] == map["xcode"])
+        #expect(more["slack"] != nil)
+    }
+
+    @Test func colorAssignmentsArePersisted() throws {
+        let store = try makeStore()
+        store.assignUsageColors(["Alpha", "Beta"])
+        let json = try #require(try store.metadata("usage_colors"))
+        let stored = try JSONDecoder().decode([String: Int].self, from: Data(json.utf8))
+        #expect(stored["alpha"] != nil && stored["beta"] != nil)
+        #expect(stored["alpha"] != stored["beta"])
+    }
+
     @Test func exportSkipsPrivateTitles() {
         let acts = [act(1, 0, 300, app: "Safari", isPrivate: true), act(2, 300, 900, app: "Google Chrome", title: "PR", domain: "github.com")]
         let r = UsageReport.compute(range: day, activities: acts)
