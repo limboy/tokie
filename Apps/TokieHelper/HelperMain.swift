@@ -31,7 +31,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     var collector: ActivityCollector!
     var server: ControlSocketServer!
     var statusController: StatusItemController!
-    var model: HelperModel!
     var darwinObserver: DarwinNotifier.Observer?
     var versionWatcher: Timer?
     var maintenanceTimer: Timer?
@@ -55,8 +54,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             exit(1) // non-zero: launchd restarts us
         }
 
-        model = HelperModel(store: store, collector: collector)
-        statusController = StatusItemController(model: model, actions: self)
+        statusController = StatusItemController(store: store, collector: collector, actions: self)
 
         if !db.isReadOnly {
             // Manual timers were removed; close any entry an older build left running.
@@ -70,15 +68,15 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         }
         do { try server.start() } catch { NSLog("TokieHelper: control socket failed: \(error)") }
 
-        darwinObserver = DarwinNotifier.Observer([.rulesChanged, .settingsChanged, .dataChanged]) { [weak self] name in
+        darwinObserver = DarwinNotifier.Observer([.rulesChanged, .settingsChanged, .trackingStateChanged]) { [weak self] name in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch name {
                 case .rulesChanged: self.collector.reloadRules()
                 case .settingsChanged: self.collector.reloadSettings()
+                case .trackingStateChanged: self.statusController.updateIcon()
                 default: break
                 }
-                self.model.refresh(full: true)
             }
         }
 
@@ -217,8 +215,8 @@ extension HelperAppDelegate: StatusItemActions {
         }
     }
 
-    func pause(minutes: Double?) { collector.setPaused(true, until: minutes.map { Date().addingTimeInterval($0 * 60) }) ; model.refresh(full: false) }
-    func resume() { collector.setPaused(false); model.refresh(full: false) }
+    func pause(minutes: Double?) { collector.setPaused(true, until: minutes.map { Date().addingTimeInterval($0 * 60) }) }
+    func resume() { collector.setPaused(false) }
     func quitHelper() { quit() }
 }
 

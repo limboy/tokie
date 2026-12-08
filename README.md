@@ -6,7 +6,7 @@ Tokie is a local-first automatic time tracker for macOS (macOS 14.4+, Swift 6, S
 
 - **Automatic tracking**: Event-driven via `NSWorkspace` notifications (app activation, sleep/wake, screen lock/unlock) with a 1 Hz fallback loop. Records the frontmost app, focused window title, document path (plus inferred `folder/file` paths for VS Code, Cursor, and Zed), and active browser tab URL/title.
 - **Weekly Screen Time-style review UI**: Displays seven 00–24 hourly stacked bar charts for the selected week with a live current-time marker, week navigation (`⌘[`, `⌘]`, `⌘T`), stable persisted colors per app/site, and an inspector for week, day, hour, or focused app/website breakdowns (`Esc` steps back out).
-- **Always-on menu bar helper (`TokieHelper`)**: Registered as a LaunchAgent (`SMAppService.agent`) so closing `Tokie.app` never interrupts tracking. Shows live tracking status, today's total and top apps, and quick pause (`15 min`, `1 hour`, `Until resumed`) / resume actions.
+- **Always-on menu bar helper (`TokieHelper`)**: Registered as a LaunchAgent (`SMAppService.agent`) so closing `Tokie.app` never interrupts tracking. Shows live tracking status, today's total, and quick pause (`15 min`, `1 hour`, `Until resumed`) / resume actions in a native menu bar menu.
 - **Idle & call detection**: Configurable idle threshold (5, 15, or 30 minutes; default 5 minutes) that truncates idle tail time when triggered. Automatically suppresses idle detection while the frontmost app holds a display-sleep assertion (e.g. full-screen video or presentations) or during an active call. Call detection checks CoreAudio microphone-input process flags only—never opening audio streams—for Zoom, Microsoft Teams, FaceTime, Slack, Webex, and browser meetings on Google Meet, Teams, Zoom, and Whereby.
 - **Privacy-first defaults**:
   - Strips window titles and paths for password managers (1Password, Bitwarden, Apple Passwords, KeePassXC, Keychain Access) and seeds default exclusion rules that drop password manager entries and redact titles containing `"Bank"`.
@@ -127,7 +127,7 @@ swift test --package-path Packages/TokieTracking
 
 ## Auto-Updates & Releases
 
-Tokie uses [Sparkle 2](https://sparkle-project.org/) to check for updates from GitHub Releases (`https://github.com/limboy/tokie/releases/latest/download/appcast.xml`) and display release notes directly inside the update dialog (`Settings › Updates`, `Tokie › Check for Updates…`, or the menu bar popover).
+Tokie uses [Sparkle 2](https://sparkle-project.org/) to check for updates from GitHub Releases (`https://github.com/limboy/tokie/releases/latest/download/appcast.xml`) and display release notes directly inside the update dialog (`Settings › Updates`, `Tokie › Check for Updates…`, or the menu bar menu).
 
 To build, sign, notarize, and publish a release via GitHub Actions:
 

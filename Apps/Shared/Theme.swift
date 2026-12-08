@@ -20,8 +20,6 @@ enum Theme {
     static let accent = Color(light: 0x3B5BDB, dark: 0x7D95FF)
     static let accentBg = Color(light: 0xEDF2FF, dark: 0x22294A)
     static let accentBorder = Color(light: 0xBAC8FF, dark: 0x3B4A8C)
-    static let primaryButton = Color(light: 0x1D1D1F, dark: 0xF2F2F4)
-    static let primaryButtonText = Color(light: 0xFFFFFF, dark: 0x1D1D1F)
     static let green = Color(hex: "#2F9E44")
     static let amber = Color(hex: "#F59F00")
     static let red = Color(hex: "#E03131")
@@ -72,52 +70,6 @@ extension NSColor {
 }
 
 // MARK: - Shared controls
-
-struct PrimaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 34
-    func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, height: height, primary: true, horizontalPadding: 14)
-    }
-}
-
-struct SecondaryButtonStyle: ButtonStyle {
-    var height: CGFloat = 34
-    var horizontalPadding: CGFloat = 12
-    func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, height: height, primary: false, horizontalPadding: horizontalPadding)
-    }
-}
-
-/// Shared body for the primary (filled) and secondary (outlined) buttons, with hover, press and disabled states.
-private struct StyledButton: View {
-    let configuration: ButtonStyleConfiguration
-    let height: CGFloat
-    let primary: Bool
-    let horizontalPadding: CGFloat
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        configuration.label
-            .font(.system(size: 13, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? Theme.primaryButtonText : Theme.ink)
-            .padding(.horizontal, horizontalPadding)
-            .frame(height: height)
-            .background(RoundedRectangle(cornerRadius: 8).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(primary ? .clear : Theme.border2))
-            .opacity(isEnabled ? 1 : 0.45)
-            .contentShape(Rectangle())
-            .onHover { hovered = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovered)
-    }
-
-    private var fill: Color {
-        let active = isEnabled && (configuration.isPressed || hovered)
-        if primary { return Theme.primaryButton.opacity(isEnabled && configuration.isPressed ? 0.75 : active ? 0.88 : 1) }
-        if isEnabled && configuration.isPressed { return Theme.selectedRow }
-        return active ? Theme.panel : Theme.canvas
-    }
-}
 
 struct SectionLabel: View {
     let text: String
