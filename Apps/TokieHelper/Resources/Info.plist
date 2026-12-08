@@ -14,7 +14,6 @@
 	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key><true/>
 	<key>NSAppleEventsUsageDescription</key><string>TokieHelper reads the address and title of the active browser tab so your time can be grouped by website. It never controls your browser.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key><string>TokieHelper shows your meetings on the timeline.</string>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

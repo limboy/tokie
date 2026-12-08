@@ -23,7 +23,7 @@ struct ReviewView: View {
         .onChange(of: app.focus) { _, _ in vm.selection = nil }
         .task(id: LoadKey(day: app.reviewDay, range: vm.rangeKind, version: app.dataVersion)) {
             vm.attach(app)
-            await vm.load()
+            vm.load()
         }
     }
 
@@ -87,7 +87,7 @@ struct ReviewView: View {
     private var timeline: some View {
         GeometryReader { g in
             VStack(spacing: 0) {
-                trackHeader(width: g.size.width)
+                trackHeader
                 Rectangle().fill(Theme.border).frame(height: 1)
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -107,12 +107,11 @@ struct ReviewView: View {
         .frame(minWidth: 560)
     }
 
-    private func trackHeader(width: CGFloat) -> some View {
-        let cols = DayTimeline.columns(width: width)
-        return HStack(spacing: 0) {
+    private var trackHeader: some View {
+        HStack(spacing: 0) {
             Color.clear.frame(width: DayTimeline.gutter)
-            SectionLabel("Calendar").padding(.horizontal, 8).frame(width: cols.calendar, alignment: .leading)
-            SectionLabel("Mac activity").padding(.horizontal, 8).frame(width: cols.activity, alignment: .leading)
+            SectionLabel("Mac activity").padding(.horizontal, 8)
+            Spacer()
         }
         .frame(height: 36)
     }

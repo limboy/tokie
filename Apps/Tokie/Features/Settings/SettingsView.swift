@@ -58,7 +58,7 @@ struct PermissionsTab: View {
                     Text(app.helper == nil ? "TokieHelper isn’t running" : "TokieHelper is running").font(.system(size: 13, weight: .semibold))
                     Text(app.helper == nil
                          ? "Start it to record activity and to check permissions. \(HelperManager.shared.statusText)."
-                         : "Accessibility is listed under TokieHelper; Automation and Calendar may appear under Tokie or TokieHelper in System Settings.")
+                         : "Accessibility is listed under TokieHelper; Automation may appear under Tokie or TokieHelper in System Settings.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
@@ -108,11 +108,6 @@ struct PermissionsTab: View {
                             }
                         }
                         .padding(.leading, 150).padding(.bottom, 12).padding(.horizontal, 16)
-                    }
-                    divider
-                    permRow("Calendar", "Recommended", "Shows meetings on the timeline.", s.calendar,
-                            action: s.calendar == .granted ? "Open System Settings" : "Allow") {
-                        if s.calendar == .notDetermined { requestCalendar() } else { openPane("Privacy_Calendars") }
                     }
                     divider
                     permRow("Screen Recording", "Optional", "Fallback for apps that hide window titles, such as Premiere Pro.",
@@ -171,24 +166,6 @@ struct PermissionsTab: View {
                     hint = "Open \(b.name) first, then click Authorize \(b.name) again."
                 default:
                     break
-                }
-            } catch {
-                hint = error.localizedDescription
-            }
-        }
-    }
-
-    private func requestCalendar() {
-        Task {
-            requesting = true
-            hint = nil
-            defer { requesting = false }
-            do {
-                let res = try await ControlSocketClient(timeout: 60).callAsync("request_calendar", [:], as: [String: String].self)
-                await load()
-                if res["granted"] != "1" && status?.calendar == .notDetermined {
-                    hint = "macOS didn’t show the Calendar prompt. Enable Tokie in System Settings › Privacy & Security › Calendars."
-                    openPane("Privacy_Calendars")
                 }
             } catch {
                 hint = error.localizedDescription

@@ -17,7 +17,6 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("CoreAudio"),
-                .linkedFramework("EventKit"),
                 .linkedFramework("IOKit"),
             ]
         ),

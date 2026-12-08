@@ -12,8 +12,6 @@ struct InspectorView: View {
                     switch vm.selection {
                     case .activity(let id):
                         if let s = vm.segments.first(where: { $0.id == id }) { ActivityInspector(vm: vm, seg: s) }
-                    case .event(let id):
-                        if let ev = vm.events.first(where: { $0.id == id }) { EventInspector(event: ev) }
                     case nil:
                         if let key = app.focus {
                             UsageInspector(vm: vm, key: key)
@@ -239,25 +237,5 @@ struct ActivityInspector: View {
         case ActivitySource.idleResolved.rawValue: "Idle prompt"
         default: seg.source
         }
-    }
-}
-
-// MARK: - Event
-
-struct EventInspector: View {
-    let event: CalendarEventInfo
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            InspectorHeader(kind: "Calendar event", title: event.title, start: event.startAt, end: event.endAt)
-            Text(details).font(.system(size: 12)).foregroundStyle(Theme.ink3).lineSpacing(3)
-        }
-    }
-
-    private var details: String {
-        var parts = [event.calendarTitle]
-        if let l = event.location, !l.isEmpty { parts.append(l) }
-        if event.attendeeCount > 0 { parts.append("\(event.attendeeCount) attendees") }
-        return parts.joined(separator: " · ")
     }
 }

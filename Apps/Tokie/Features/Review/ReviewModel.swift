@@ -60,7 +60,7 @@ final class ReviewModel: ObservableObject {
     }
 
     enum Selection: Hashable {
-        case activity(Int64), event(String)
+        case activity(Int64)
     }
 
     @Published var rangeKind: RangeKind = .day
@@ -69,7 +69,6 @@ final class ReviewModel: ObservableObject {
     @Published var days: [DayRange] = []
     @Published var activities: [Activity] = []
     @Published var segments: [ActivitySegment] = []
-    @Published var events: [CalendarEventInfo] = []
     @Published var usage: UsageReport?
     @Published var now = Date()
     @Published var hourRange: ClosedRange<Int> = 8...18
@@ -107,14 +106,13 @@ final class ReviewModel: ObservableObject {
         }
     }
 
-    func load() async {
+    func load() {
         guard let app else { return }
         let last = app.reviewDay
         let first = Calendar.current.date(byAdding: .day, value: -(rangeKind.days - 1), to: last) ?? last
         days = DayRange(start: Calendar.current.startOfDay(for: first),
                         end: DayRange.day(containing: last).end).days
         reloadLocal(app)
-        await loadEvents()
     }
 
     /// Reload everything that lives in the database.
@@ -128,18 +126,9 @@ final class ReviewModel: ObservableObject {
         if let sel = selection, !exists(sel) { selection = nil }
     }
 
-    func loadEvents() async {
-        guard let range else { return }
-        let args = ["from": String(range.start.unix), "to": String(range.end.unix)]
-        let evs = (try? await ControlSocketClient(timeout: 3).callAsync("calendar_events", args, as: [CalendarEventInfo].self)) ?? []
-        events = evs.filter { !$0.isAllDay }
-        computeHours()
-    }
-
     private func exists(_ s: Selection) -> Bool {
         switch s {
         case .activity(let id): segments.contains { $0.id == id }
-        case .event(let id): events.contains { $0.id == id }
         }
     }
 
@@ -152,8 +141,7 @@ final class ReviewModel: ObservableObject {
             let h = (t - day.unix) / 3600
             return up ? Int(h.rounded(.up)) : Int(h.rounded(.down))
         }
-        let spans = activities.map { ($0.startAt, $0.endAt) } + events.map { ($0.startAt, $0.endAt) }
-        for (s, e) in spans {
+        for (s, e) in activities.map({ ($0.startAt, $0.endAt) }) {
             let s2 = max(s, range.start.unix), e2 = min(e, range.end.unix)
             guard e2 > s2 else { continue }
             if Calendar.current.isDate(Date(unix: s2), inSameDayAs: Date(unix: e2 - 1)) {

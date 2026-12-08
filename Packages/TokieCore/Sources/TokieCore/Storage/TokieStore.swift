@@ -247,7 +247,6 @@ public struct TokieSettings: Codable, Sendable, Equatable {
     public var importScreenTime: Bool = false
     /// nil = forever
     public var retentionDays: Int? = nil
-    public var calendarIdentifiers: [String]? = nil
 
     public init() {}
 
@@ -260,6 +259,5 @@ public struct TokieSettings: Codable, Sendable, Equatable {
         readFirefoxAddressBar = (try? c.decode(Bool.self, forKey: .readFirefoxAddressBar)) ?? d.readFirefoxAddressBar
         importScreenTime = (try? c.decode(Bool.self, forKey: .importScreenTime)) ?? d.importScreenTime
         retentionDays = try? c.decode(Int.self, forKey: .retentionDays)
-        calendarIdentifiers = try? c.decode([String].self, forKey: .calendarIdentifiers)
     }
 }

@@ -30,7 +30,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     var store: TokieStore!
     var collector: ActivityCollector!
     var server: ControlSocketServer!
-    let calendar = CalendarService()
     var statusController: StatusItemController!
     var model: HelperModel!
     var darwinObserver: DarwinNotifier.Observer?
@@ -151,7 +150,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.quit() }
             return .success(Empty())
         case "permission_status":
-            return .success(PermissionProbe.status(calendar: calendar))
+            return .success(PermissionProbe.status())
         case "request_automation":
             guard let bundle = req.args["bundle_id"] else { return .failure("bundle_id required") }
             let state = await PermissionProbe.requestAutomation(bundleId: bundle)
@@ -162,16 +161,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         case "request_screen_recording":
             _ = CGRequestScreenCaptureAccess()
             return .success(Empty())
-        case "request_calendar":
-            let ok = await calendar.requestAccess()
-            return .success(["granted": ok ? "1" : "0"])
-        case "calendars":
-            return .success(calendar.calendars(enabled: store.settings().calendarIdentifiers))
-        case "calendar_events":
-            guard let from = req.args["from"].flatMap(Double.init), let to = req.args["to"].flatMap(Double.init) else {
-                return .failure("from/to required")
-            }
-            return .success(calendar.events(from: Date(unix: from), to: Date(unix: to), calendarIds: store.settings().calendarIdentifiers))
         case "pause":
             let minutes = req.args["minutes"].flatMap(Double.init)
             collector.setPaused(true, until: minutes.map { Date().addingTimeInterval($0 * 60) })

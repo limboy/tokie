@@ -3,7 +3,7 @@ import TokieCore
 
 /// Real TCC state as seen by TokieHelper (the GUI cannot check this for itself, §2.4).
 public enum PermissionProbe {
-    public static func status(calendar: CalendarService) -> PermissionStatus {
+    public static func status() -> PermissionStatus {
         let browsers: [PermissionStatus.Browser] = BrowserExtractor.known.compactMap { b in
             guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) != nil else { return nil }
             let running = !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleId).isEmpty
@@ -24,7 +24,6 @@ public enum PermissionProbe {
             accessibility: AXExtractor.isTrusted ? .granted : .denied,
             automation: browsers,
             screenRecording: CGWindowExtractor.hasScreenRecording ? .granted : .optionalOff,
-            calendar: calendar.authorization,
             fullDiskAccess: hasFullDiskAccess ? .granted : .optionalOff
         )
     }

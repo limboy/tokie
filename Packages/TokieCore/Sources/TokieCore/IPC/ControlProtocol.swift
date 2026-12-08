@@ -91,42 +91,12 @@ public struct PermissionStatus: Codable, Sendable {
     public var accessibility: PermissionState
     public var automation: [Browser]
     public var screenRecording: PermissionState
-    public var calendar: PermissionState
     public var fullDiskAccess: PermissionState
 
     public init(accessibility: PermissionState, automation: [Browser], screenRecording: PermissionState,
-                calendar: PermissionState, fullDiskAccess: PermissionState) {
+                fullDiskAccess: PermissionState) {
         self.accessibility = accessibility; self.automation = automation; self.screenRecording = screenRecording
-        self.calendar = calendar; self.fullDiskAccess = fullDiskAccess
-    }
-}
-
-public struct CalendarEventInfo: Codable, Sendable, Hashable, Identifiable {
-    public var id: String
-    public var title: String
-    public var startAt: Double
-    public var endAt: Double
-    public var calendarTitle: String
-    public var colorHex: String
-    public var location: String?
-    public var attendeeCount: Int
-    public var isAllDay: Bool
-
-    public init(id: String, title: String, startAt: Double, endAt: Double, calendarTitle: String, colorHex: String,
-                location: String?, attendeeCount: Int, isAllDay: Bool) {
-        self.id = id; self.title = title; self.startAt = startAt; self.endAt = endAt; self.calendarTitle = calendarTitle
-        self.colorHex = colorHex; self.location = location; self.attendeeCount = attendeeCount; self.isAllDay = isAllDay
-    }
-}
-
-public struct CalendarInfo: Codable, Sendable, Hashable, Identifiable {
-    public var id: String
-    public var title: String
-    public var source: String
-    public var colorHex: String
-    public var enabled: Bool
-    public init(id: String, title: String, source: String, colorHex: String, enabled: Bool) {
-        self.id = id; self.title = title; self.source = source; self.colorHex = colorHex; self.enabled = enabled
+        self.fullDiskAccess = fullDiskAccess
     }
 }
 
