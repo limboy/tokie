@@ -285,6 +285,56 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         let json = Exporter.json(report: r, activities: acts, options: opts)
         #expect(json.contains("\"private\" : true"))
     }
+
+    @Test func weekRangeAlwaysHasSevenDays() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let fmt = DateFormatter()
+        fmt.calendar = cal
+        fmt.timeZone = cal.timeZone
+        fmt.dateFormat = "yyyy-MM-dd"
+
+        for s in ["2026-12-08", "2026-12-31", "2027-01-01"] {
+            let d = fmt.date(from: s)!
+            let w = DayRange.week(containing: d, calendar: cal)
+            #expect(w.days.count == 7)
+            #expect(w.start <= d && d < w.end)
+            let prev = DayRange.week(containing: cal.date(byAdding: .day, value: -7, to: d)!, calendar: cal)
+            let next = DayRange.week(containing: cal.date(byAdding: .day, value: 7, to: d)!, calendar: cal)
+            #expect(prev.end == w.start)
+            #expect(w.end == next.start)
+        }
+    }
+
+    @Test func hourlyDayUsageClipsHoursOverlapsAndFocus() {
+        let h9: Double = 9 * 3600
+        let h10: Double = 10 * 3600
+        let h11: Double = 11 * 3600
+        let acts = [
+            // 09:40 -> 11:15 (20m in h9, 60m in h10, 15m in h11)
+            act(1, h9 + 40 * 60, h11 + 15 * 60, app: "Xcode"),
+            // Overlapping activity in h10 (10:15 -> 10:45) + Chrome site in h9 (09:00 -> 09:30)
+            act(2, h10 + 15 * 60, h10 + 45 * 60, app: "Mail"),
+            act(3, h9, h9 + 30 * 60, app: "Google Chrome", title: "Tokie repo", domain: "github.com"),
+            // Idle activity in h12 must be ignored
+            act(4, 12 * 3600, 12 * 3600 + 1800, app: "Xcode", idle: true),
+        ]
+        let out = HourlyDayUsage.compute(days: [day], activities: acts)
+        #expect(out.count == 1)
+        let d = out[0]
+        #expect(d.hours.count == 24)
+        #expect(d.hours[9].totalSeconds == 3000)
+        #expect(d.hours[10].totalSeconds == 3600)
+        let h10Sum = d.hours[10].slices.reduce(0) { $0 + $1.seconds }
+        #expect(abs(h10Sum - 3600) < 0.001)
+        #expect(d.hours[11].totalSeconds == 900)
+        #expect(d.hours[12].totalSeconds == 0)
+
+        let gh = d.hours[9].slices.first { $0.key == .site("github.com") }
+        #expect(gh?.matches(.site("github.com")) == true)
+        #expect(gh?.matches(.app("Google Chrome")) == true)
+        #expect(gh?.matches(.app("Xcode")) == false)
+    }
 }
 
 @Suite struct FormattingTests {

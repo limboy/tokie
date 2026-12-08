@@ -2,128 +2,267 @@ import AppKit
 import SwiftUI
 import TokieCore
 
-/// Single Mac activity track for one day. With a sidebar focus, only matching activity keeps its color and label.
-struct DayTimeline: View {
+/// One day's 00–24 hourly stacked bar chart, styled after macOS Screen Time.
+struct DayHourlyChart: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
-    let day: DayRange
-    let width: CGFloat
+    let dayUsage: HourlyDayUsage
 
-    static let gutter: CGFloat = 64
-    static let topPad: CGFloat = 10
+    @State private var hoveredHour: Int?
 
-    private var ppm: CGFloat { vm.zoom.ppm }
-    private var lo: Int { vm.hourRange.lowerBound }
-    private var hi: Int { vm.hourRange.upperBound }
-    private var visibleStart: Double { day.start.unix + Double(lo) * 3600 }
-    private var visibleEnd: Double { day.start.unix + Double(hi) * 3600 }
-    private var activityWidth: CGFloat { max(240, width - Self.gutter) }
-    private var gridH: CGFloat { CGFloat(hi - lo) * 60 * ppm }
+    private static let plotH: CGFloat = 56
+    private static let topHeadroom: CGFloat = 7
+    private static let axisLabelH: CGFloat = 15
+    private static let yAxisW: CGFloat = 34
+    private static let otherColor = Color(light: 0xC4C4CC, dark: 0x62626C)
 
-    private func y(_ t: Double) -> CGFloat { CGFloat((t - visibleStart) / 60) * ppm + Self.topPad }
+    private var day: DayRange { dayUsage.day }
+    private var isToday: Bool { Calendar.current.isDateInToday(day.start) }
+    private var isDaySelected: Bool { vm.selection == .day(day.start) }
 
-    private func place(_ s: Double, _ e: Double) -> (y: CGFloat, h: CGFloat)? {
-        let s2 = max(s, visibleStart), e2 = min(e, visibleEnd)
-        guard e2 > s2 else { return nil }
-        return (y(s2), max(3, CGFloat((e2 - s2) / 60) * ppm - 2))
+    private var selectedHourInDay: Int? {
+        if case .hour(let d, let h) = vm.selection, d == day.start { return h }
+        return nil
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear.contentShape(Rectangle()).onTapGesture { vm.selection = nil }
-            hourLines
-            ForEach(vm.segments.filter { $0.endAt > day.start.unix && $0.startAt < day.end.unix }) { seg in
-                if let p = place(seg.startAt, seg.endAt) { activityBlock(seg, p) }
-            }
-            nowLine
+        VStack(alignment: .leading, spacing: 3) {
+            dayHeader
+            chartBody
         }
-        .frame(width: width, height: gridH + Self.topPad + 20, alignment: .topLeading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isDaySelected ? Theme.accentBg.opacity(0.45) : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(isDaySelected ? Theme.accentBorder : .clear, lineWidth: 1)
+        )
     }
 
-    // MARK: Grid
+    // MARK: Day Header
 
-    private var hourLines: some View {
-        ForEach(lo...hi, id: \.self) { h in
+    private var dayHeader: some View {
+        Button {
+            vm.selection = isDaySelected ? nil : .day(day.start)
+        } label: {
+            HStack(spacing: 6) {
+                Text("\(DateText.weekdayShort(day.start)), \(DateText.short(day.start))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isToday ? Theme.accent : Theme.ink)
+                if isToday {
+                    Text("Today")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Theme.accentBg))
+                }
+                Spacer()
+                Text(dayUsage.totalSeconds > 0 ? DurationFormat.compact(dayUsage.totalSeconds) : "0m")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(dayUsage.totalSeconds > 0 ? Theme.ink3 : Theme.muted)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, Self.yAxisW)
+    }
+
+    // MARK: Chart
+
+    private var chartBody: some View {
+        GeometryReader { g in
+            let plotW = max(120, g.size.width - Self.yAxisW)
+            let slotW = plotW / 24
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(Theme.gridLine).frame(height: 1)
-                Text(hourLabel(h)).font(Theme.mono).foregroundStyle(Theme.muted)
-                    .padding(.trailing, 4).background(Theme.canvas)
-                    .offset(x: 12, y: -8)
+                Canvas { ctx, size in
+                    drawChart(in: &ctx, size: size, plotW: plotW, slotW: slotW)
+                }
+                HStack(spacing: 0) {
+                    ForEach(0..<24, id: \.self) { h in
+                        let bucket = dayUsage.hours[h]
+                        Color.clear
+                            .frame(width: slotW, height: Self.topHeadroom + Self.plotH)
+                            .contentShape(Rectangle())
+                            .onHover { inside in
+                                if inside { hoveredHour = h } else if hoveredHour == h { hoveredHour = nil }
+                            }
+                            .onTapGesture {
+                                let target = ReviewModel.Selection.hour(day.start, h)
+                                vm.selection = (vm.selection == target) ? nil : target
+                            }
+                            .help(hourTooltip(bucket))
+                    }
+                }
+                .frame(width: plotW, height: Self.topHeadroom + Self.plotH, alignment: .topLeading)
             }
-            .frame(width: width, alignment: .topLeading)
-            .offset(y: Self.topPad + CGFloat(h - lo) * 60 * ppm)
+        }
+        .frame(height: Self.topHeadroom + Self.plotH + Self.axisLabelH)
+    }
+
+    private func drawChart(in ctx: inout GraphicsContext, size: CGSize, plotW: CGFloat, slotW: CGFloat) {
+        let originY = Self.topHeadroom
+        let plotH = Self.plotH
+        let bottomY = originY + plotH
+
+        // 1. Hover / selected hour column tint
+        for h in 0..<24 {
+            let isSel = selectedHourInDay == h
+            let isHov = hoveredHour == h
+            guard isSel || isHov else { continue }
+            let colRect = CGRect(x: CGFloat(h) * slotW, y: originY, width: slotW, height: plotH)
+            ctx.fill(Path(colRect), with: .color(isSel ? Theme.accent.opacity(0.14) : Theme.ink.opacity(0.045)))
+        }
+
+        // 2. Horizontal gridlines (0, 15m, 30m, 45m, 60m)
+        for step in 0...4 {
+            let y = originY + CGFloat(step) / 4 * plotH
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: y))
+            p.addLine(to: CGPoint(x: plotW, y: y))
+            ctx.stroke(p, with: .color(step == 4 ? Theme.border : Theme.gridLine), lineWidth: 1)
+        }
+
+        // 3. Vertical dashed gridlines (0, 6, 12, 18, 24)
+        let dashStyle = StrokeStyle(lineWidth: 1, dash: [3, 2])
+        for h in stride(from: 0, through: 24, by: 6) {
+            let x = CGFloat(h) * slotW
+            var p = Path()
+            p.move(to: CGPoint(x: x, y: originY))
+            p.addLine(to: CGPoint(x: x, y: bottomY + Self.axisLabelH - 1))
+            ctx.stroke(p, with: .color(Theme.border2), style: dashStyle)
+        }
+
+        // 4. 24 stacked hourly bars
+        let barW = max(4, min(22, slotW * 0.56))
+        for h in 0..<24 {
+            let bucket = dayUsage.hours[h]
+            let segs = barSegments(for: bucket)
+            let totalSegSecs = segs.reduce(0) { $0 + $1.seconds }
+            guard bucket.totalSeconds > 0, totalSegSecs > 0 else { continue }
+
+            let clamped = min(bucket.totalSeconds, 3600)
+            let barH = max(2, CGFloat(clamped / 3600) * plotH)
+            let barX = CGFloat(h) * slotW + (slotW - barW) / 2
+            let barRect = CGRect(x: barX, y: bottomY - barH, width: barW, height: barH)
+            let topRadius = min(3, barW / 3, barH / 2)
+            let clipPath = topRoundedRect(barRect, radius: topRadius)
+
+            ctx.drawLayer { barCtx in
+                barCtx.clip(to: clipPath)
+                var curBottom = bottomY
+                for (idx, seg) in segs.enumerated() {
+                    let frac = seg.seconds / totalSegSecs
+                    let segH = (idx == segs.count - 1) ? max(0, curBottom - barRect.minY) : CGFloat(frac) * barH
+                    let segRect = CGRect(x: barX, y: curBottom - segH, width: barW, height: segH)
+                    barCtx.fill(Path(segRect), with: .color(seg.color))
+                    if idx > 0 {
+                        var sep = Path()
+                        sep.move(to: CGPoint(x: barX, y: curBottom))
+                        sep.addLine(to: CGPoint(x: barX + barW, y: curBottom))
+                        barCtx.stroke(sep, with: .color(Theme.canvas), lineWidth: 0.75)
+                    }
+                    curBottom -= segH
+                }
+            }
+
+            if selectedHourInDay == h {
+                let tick = CGRect(x: barX, y: bottomY - 1, width: barW, height: 2)
+                ctx.fill(Path(tick), with: .color(Theme.accent))
+            }
+        }
+
+        // 5. X-axis labels (00, 06, 12, 18)
+        for h in stride(from: 0, through: 18, by: 6) {
+            let label = String(format: "%02d", h)
+            let x = CGFloat(h) * slotW + 4
+            let text = Text(label).font(.system(size: 10)).foregroundStyle(Theme.muted)
+            ctx.draw(text, at: CGPoint(x: x, y: bottomY + 1), anchor: .topLeading)
+        }
+
+        // 6. Right Y-axis labels (60m, 30m, 0)
+        let yLabels: [(String, CGFloat)] = [
+            ("60m", originY),
+            ("30m", originY + plotH * 0.5),
+            ("0", bottomY),
+        ]
+        for (label, y) in yLabels {
+            let text = Text(label).font(.system(size: 10)).foregroundStyle(Theme.muted)
+            ctx.draw(text, at: CGPoint(x: plotW + 6, y: y), anchor: .leading)
         }
     }
 
-    private func hourLabel(_ h: Int) -> String {
-        let d = Calendar.current.date(bySettingHour: h % 24, minute: 0, second: 0, of: day.start) ?? day.start
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("j")
-        return f.string(from: d)
+    private struct BarSegment {
+        var color: Color
+        var seconds: Double
     }
 
-    @ViewBuilder private var nowLine: some View {
-        let t = vm.now.unix
-        if t >= visibleStart && t <= visibleEnd {
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Theme.now).frame(height: 1.5)
-                Circle().fill(Theme.now).frame(width: 9, height: 9).offset(x: -5)
+    private func barSegments(for bucket: HourBucket) -> [BarSegment] {
+        guard !bucket.slices.isEmpty else { return [] }
+        if let focus = app.focus {
+            var matched = 0.0
+            var rest = 0.0
+            for slice in bucket.slices {
+                if slice.matches(focus) { matched += slice.seconds } else { rest += slice.seconds }
             }
-            .frame(width: width - 56)
-            .offset(x: 56, y: y(t) - 0.75)
-            .allowsHitTesting(false)
+            var out: [BarSegment] = []
+            if matched > 0 { out.append(BarSegment(color: Color(hex: focus.colorHex), seconds: matched)) }
+            if rest > 0 { out.append(BarSegment(color: Theme.track, seconds: rest)) }
+            return out
         }
-    }
 
-    // MARK: Blocks
-
-    private func isSelected(_ s: ReviewModel.Selection) -> Bool { vm.selection == s }
-
-    private func selectionOutline(_ on: Bool, radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius + 1).stroke(on ? Theme.ink : .clear, lineWidth: 2).padding(-2)
-    }
-
-    private func activityBlock(_ seg: ActivitySegment, _ p: (y: CGFloat, h: CGFloat)) -> some View {
-        let dimmed = app.focus.map { !seg.matches($0) } ?? false
-        let hex = seg.isPrivate ? "#ADB5BD" : seg.key.colorHex
-        let c = Color(hex: hex)
-        let detail = seg.isPrivate ? PrivacyConstants.privateTitle : (seg.title ?? seg.domain ?? "")
-        return ZStack(alignment: .topLeading) {
-            if seg.isPrivate && !dimmed {
-                StripeFill().clipShape(RoundedRectangle(cornerRadius: 3))
-            } else {
-                RoundedRectangle(cornerRadius: 3).fill(dimmed ? Theme.track : c.opacity(0.18))
-            }
-            if p.h >= 18 && !dimmed {
-                (Text(seg.key.isSite ? seg.key.label : seg.appName).fontWeight(.semibold) + Text(detail.isEmpty ? "" : " · " + detail))
-                    .font(.system(size: 11)).lineLimit(1)
-                    .foregroundStyle(Theme.inkColor(hex))
-                    .padding(.horizontal, 7).padding(.top, 3)
-            }
+        // Merge slices by UsageKey (handles e.g. same site across two browsers in one hour).
+        var byKey: [UsageKey: Double] = [:]
+        for slice in bucket.slices {
+            byKey[slice.key, default: 0] += slice.seconds
         }
-        .frame(width: activityWidth - 12, height: p.h, alignment: .topLeading)
-        .overlay(RoundedRectangle(cornerRadius: 3).stroke(dimmed ? .clear : c.opacity(0.4)))
-        .overlay(selectionOutline(isSelected(.activity(seg.id)), radius: 3))
-        .contentShape(Rectangle())
-        .onTapGesture { vm.selection = .activity(seg.id) }
-        .help("\(seg.appName) · \(detail) · \(TimeFormat.clock(Date(unix: seg.startAt)))–\(TimeFormat.clock(Date(unix: seg.endAt)))")
-        .offset(x: Self.gutter + 6, y: p.y)
-    }
-}
-
-/// Gray diagonal stripes for private windows.
-struct StripeFill: View {
-    var body: some View {
-        Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(light: 0xF8F9FA, dark: 0x2A2A2F)))
-            var x: CGFloat = -size.height
-            while x < size.width {
-                var p = Path()
-                p.move(to: CGPoint(x: x, y: size.height))
-                p.addLine(to: CGPoint(x: x + size.height, y: 0))
-                ctx.stroke(p, with: .color(Color(light: 0xE9ECEF, dark: 0x3A3A40)), lineWidth: 4)
-                x += 8
-            }
+        let rankOrder: ((UsageKey, Double), (UsageKey, Double)) -> Bool = { a, b in
+            let ra = vm.weekRank[a.0] ?? .max
+            let rb = vm.weekRank[b.0] ?? .max
+            if ra != rb { return ra < rb }
+            return a.0.label < b.0.label
         }
+
+        if byKey.count <= 4 {
+            return byKey.sorted(by: rankOrder).map { BarSegment(color: Color(hex: $0.key.colorHex), seconds: $0.value) }
+        }
+
+        let bySeconds = byKey.sorted { a, b in
+            if a.value != b.value { return a.value > b.value }
+            return rankOrder(a, b)
+        }
+        let top3 = bySeconds.prefix(3).sorted(by: rankOrder)
+        let otherSecs = bySeconds.dropFirst(3).reduce(0.0) { $0 + $1.value }
+        var out = top3.map { BarSegment(color: Color(hex: $0.key.colorHex), seconds: $0.value) }
+        if otherSecs > 0 { out.append(BarSegment(color: Self.otherColor, seconds: otherSecs)) }
+        return out
+    }
+
+    private func topRoundedRect(_ rect: CGRect, radius: CGFloat) -> Path {
+        let r = min(radius, rect.width / 2, rect.height / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + r, y: rect.minY), control: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + r), control: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+
+    private func hourTooltip(_ bucket: HourBucket) -> String {
+        let h = bucket.hour
+        let span = String(format: "%02d:00 – %02d:00", h, h + 1)
+        guard bucket.totalSeconds > 0 else { return "\(span) · No activity" }
+        var merged: [UsageKey: Double] = [:]
+        for s in bucket.slices { merged[s.key, default: 0] += s.seconds }
+        let top = merged.sorted { ($0.value, $1.key.label) > ($1.value, $0.key.label) }.prefix(3)
+            .map { "\($0.key.label) \(DurationFormat.compact($0.value))" }
+        let total = DurationFormat.compact(bucket.totalSeconds)
+        return top.isEmpty ? "\(span) · \(total)" : "\(span) · \(total) · " + top.joined(separator: ", ")
     }
 }

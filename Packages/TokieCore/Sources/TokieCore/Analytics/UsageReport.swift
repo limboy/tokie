@@ -127,3 +127,84 @@ public extension TokieStore {
         UsageReport.compute(range: range, activities: try activities(from: range.start, to: range.end))
     }
 }
+
+public struct HourlySlice: Sendable, Hashable {
+    public var key: UsageKey
+    public var appName: String
+    public var seconds: Double
+
+    public init(key: UsageKey, appName: String, seconds: Double) {
+        self.key = key; self.appName = appName; self.seconds = seconds
+    }
+
+    public func matches(_ focus: UsageKey) -> Bool {
+        switch focus {
+        case .app(let n): appName == n
+        case .site(let d): key == .site(d)
+        }
+    }
+}
+
+public struct HourBucket: Sendable, Hashable, Identifiable {
+    public var hour: Int
+    public var startAt: Double
+    public var endAt: Double
+    public var totalSeconds: Double
+    /// Non-idle slices clipped to this hour, scaled if needed so their sum equals `totalSeconds` (<= 3600).
+    public var slices: [HourlySlice]
+    public var id: Int { hour }
+
+    public init(hour: Int, startAt: Double, endAt: Double, totalSeconds: Double, slices: [HourlySlice]) {
+        self.hour = hour; self.startAt = startAt; self.endAt = endAt; self.totalSeconds = totalSeconds; self.slices = slices
+    }
+}
+
+public struct HourlyDayUsage: Sendable, Hashable, Identifiable {
+    public var day: DayRange
+    public var totalSeconds: Double
+    /// Always 24 buckets (`hour` 0...23).
+    public var hours: [HourBucket]
+    public var id: Date { day.start }
+
+    public init(day: DayRange, totalSeconds: Double, hours: [HourBucket]) {
+        self.day = day; self.totalSeconds = totalSeconds; self.hours = hours
+    }
+
+    public static func compute(days: [DayRange], activities: [Activity]) -> [HourlyDayUsage] {
+        let live = activities.filter { !$0.isIdle }
+        return days.map { day in
+            let dayWindow = Interval(day.start.unix, day.end.unix)
+            let dayActs = live.filter { $0.endAt > dayWindow.start && $0.startAt < dayWindow.end }
+            let dayTotal = Intervals.total(dayActs.compactMap { Interval($0.startAt, $0.endAt).clipped(to: dayWindow) })
+
+            var buckets: [HourBucket] = []
+            buckets.reserveCapacity(24)
+            for h in 0..<24 {
+                let hs = day.start.unix + Double(h) * 3600
+                let he = h == 23 ? day.end.unix : min(day.end.unix, hs + 3600)
+                guard he > hs else {
+                    buckets.append(HourBucket(hour: h, startAt: hs, endAt: hs, totalSeconds: 0, slices: []))
+                    continue
+                }
+                let hw = Interval(hs, he)
+                var clipped: [Interval] = []
+                struct SliceKey: Hashable { var key: UsageKey; var appName: String }
+                var acc: [SliceKey: Double] = [:]
+                for a in dayActs {
+                    guard let iv = Interval(a.startAt, a.endAt).clipped(to: hw) else { continue }
+                    clipped.append(iv)
+                    acc[SliceKey(key: UsageKey(a), appName: a.appName), default: 0] += iv.length
+                }
+                let unionSecs = min(3600.0, Intervals.total(clipped))
+                let rawSum = acc.values.reduce(0, +)
+                let scale = (rawSum > unionSecs && rawSum > 0) ? (unionSecs / rawSum) : 1.0
+                let slices = acc
+                    .map { HourlySlice(key: $0.key.key, appName: $0.key.appName, seconds: $0.value * scale) }
+                    .filter { $0.seconds > 0 }
+                    .sorted { ($0.seconds, $1.key.label) > ($1.seconds, $0.key.label) }
+                buckets.append(HourBucket(hour: h, startAt: hs, endAt: he, totalSeconds: unionSecs, slices: slices))
+            }
+            return HourlyDayUsage(day: day, totalSeconds: dayTotal, hours: buckets)
+        }
+    }
+}

@@ -57,14 +57,20 @@ struct ReportsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Reports").font(.system(size: 22, weight: .bold)).tracking(-0.3)
-                    filters
-                    summary
-                    table
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Reports").font(.system(size: 22, weight: .bold)).tracking(-0.3)
+                    .allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 12)
+                    .background(WindowDragArea())
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        filters
+                        summary
+                        table
+                    }
+                    .padding(.horizontal, 28).padding(.top, 4).padding(.bottom, 28)
                 }
-                .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 28)
             }
             Rectangle().fill(Theme.border).frame(width: 1)
             exportPanel.frame(width: 340).background(Theme.panel)
@@ -191,7 +197,11 @@ struct ReportsView: View {
 
     private var exportPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Export").font(.system(size: 16, weight: .bold)).padding(.top, 18)
+            Text("Export").font(.system(size: 16, weight: .bold))
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 18)
+                .background(WindowDragArea())
             HStack(spacing: 6) {
                 ForEach(ExportFormat.allCases) { f in
                     let on = format == f

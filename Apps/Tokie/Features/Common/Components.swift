@@ -69,6 +69,30 @@ struct SmallBorderedButtonStyle: ButtonStyle {
     }
 }
 
+/// Enables native window dragging and titlebar double-click behavior behind custom toolbar headers
+/// without intercepting interactive SwiftUI controls layered above it.
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize" {
+                case "Minimize": window?.miniaturize(nil)
+                case "None": break
+                default: window?.zoom(nil)
+                }
+                return
+            }
+            window?.performDrag(with: event)
+        }
+    }
+}
+
 /// Monospaced code/preview block.
 struct CodeBlock: View {
     let text: String

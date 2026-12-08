@@ -10,8 +10,10 @@ struct InspectorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     switch vm.selection {
-                    case .activity(let id):
-                        if let s = vm.segments.first(where: { $0.id == id }) { ActivityInspector(vm: vm, seg: s) }
+                    case .hour(let dayStart, let hour):
+                        HourInspector(vm: vm, dayStart: dayStart, hour: hour)
+                    case .day(let dayStart):
+                        DayInspector(vm: vm, dayStart: dayStart)
                     case nil:
                         if let key = app.focus {
                             UsageInspector(vm: vm, key: key)
@@ -44,38 +46,6 @@ struct InspectorView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-}
-
-/// Kind label, title and time range shared by the block inspectors.
-struct InspectorHeader: View {
-    let kind: String
-    let title: String
-    let start: Double
-    let end: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionLabel(kind)
-            Text(title).font(.system(size: 16, weight: .bold)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-            Text("\(TimeFormat.clock(Date(unix: start))) – \(TimeFormat.clock(Date(unix: end))) · \(DurationFormat.compact(end - start))")
-                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
-        }
-    }
-}
-
-private func detailGrid(_ rows: [(String, String, Bool)]) -> some View {
-    Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 8) {
-        ForEach(rows.indices, id: \.self) { i in
-            GridRow {
-                Text(rows[i].0).foregroundStyle(Theme.muted).frame(width: 72, alignment: .leading)
-                Text(rows[i].1)
-                    .font(rows[i].2 ? .system(size: 11, design: .monospaced) : .system(size: 12))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-    .font(.system(size: 12))
 }
 
 /// Titles (or pages) with time bars.
@@ -128,7 +98,7 @@ private struct SiteList: View {
 
 // MARK: - Nothing selected
 
-/// The visible range's apps and sites; click one to highlight it on the timeline.
+/// The visible week's apps and sites; click one to highlight it across the week.
 struct RangeSummary: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
@@ -136,7 +106,7 @@ struct RangeSummary: View {
     var body: some View {
         let items = Array((vm.usage?.items ?? []).prefix(12))
         VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(vm.days.count > 1 ? "This range" : "This day")
+            SectionLabel("This week")
             Text(DurationFormat.compact(vm.trackedSeconds) + " tracked").font(.system(size: 16, weight: .bold))
             if items.isEmpty {
                 Text("Nothing was recorded here. Tokie records the app and window in front while TokieHelper runs.")
@@ -157,16 +127,99 @@ struct RangeSummary: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("Click an app or site to highlight it on the timeline.")
+                Text("Click an app or site to highlight it across the week.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
         }
     }
 }
 
+// MARK: - Day & Hour
+
+struct DayInspector: View {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var vm: ReviewModel
+    let dayStart: Date
+
+    var body: some View {
+        let report = vm.dayReport(for: dayStart)
+        let items = Array((report?.items ?? []).prefix(12))
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("Day")
+            Text(DateText.long(dayStart)).font(.system(size: 16, weight: .bold))
+            Text("\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked")
+                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+            if items.isEmpty {
+                Text("Nothing tracked on this day.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            } else {
+                let top = max(1, items.first?.seconds ?? 1)
+                ForEach(items) { s in
+                    Button { app.focus = s.key; vm.selection = nil } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                UsageLabel(key: s.key, size: 12)
+                                Spacer()
+                                Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                            }
+                            ValueBar(fraction: s.seconds / top, color: Color(hex: s.key.colorHex), height: 4)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Button { vm.selection = nil } label: { Text("Back to week summary").frame(maxWidth: .infinity) }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+}
+
+struct HourInspector: View {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var vm: ReviewModel
+    let dayStart: Date
+    let hour: Int
+
+    var body: some View {
+        let report = vm.hourReport(dayStart: dayStart, hour: hour)
+        let items = report?.items ?? []
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel(DateText.long(dayStart))
+            Text(String(format: "%02d:00 – %02d:00", hour, hour + 1)).font(.system(size: 16, weight: .bold))
+            Text("\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked")
+                .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+            if items.isEmpty {
+                Text("Nothing tracked in this hour.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            } else {
+                let top = max(1, items.first?.seconds ?? 1)
+                ForEach(items) { s in
+                    Button { app.focus = s.key; vm.selection = nil } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                UsageLabel(key: s.key, size: 12, weight: .medium)
+                                Spacer()
+                                Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                            }
+                            ValueBar(fraction: s.seconds / top, color: Color(hex: s.key.colorHex), height: 4)
+                            if let d = s.details.first {
+                                Text(d.title).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Button { vm.selection = nil } label: { Text("Back to week summary").frame(maxWidth: .infinity) }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+}
+
 // MARK: - Focus
 
-/// One app or site over the visible range.
+/// One app or site over the visible week.
 struct UsageInspector: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
@@ -190,7 +243,7 @@ struct UsageInspector: View {
                     DetailList(stat: s)
                 }
             } else {
-                Text("No time here in this range.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Text("No time here in this week.").font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
             Button { app.focus = nil } label: { Text("Show all activity").frame(maxWidth: .infinity) }
                 .buttonStyle(SecondaryButtonStyle())
@@ -200,42 +253,5 @@ struct UsageInspector: View {
     private func percent(_ secs: Double) -> String {
         guard vm.trackedSeconds > 0 else { return "0%" }
         return "\(Int((secs / vm.trackedSeconds * 100).rounded()))%"
-    }
-}
-
-// MARK: - Activity
-
-struct ActivityInspector: View {
-    @EnvironmentObject var app: AppModel
-    @ObservedObject var vm: ReviewModel
-    let seg: ActivitySegment
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            InspectorHeader(kind: "Mac activity", title: seg.isPrivate ? PrivacyConstants.privateTitle : (seg.title ?? seg.appName),
-                            start: seg.startAt, end: seg.endAt)
-            detailGrid([
-                ("App", seg.appName, false),
-                ("Website", seg.isPrivate ? "— (private window)" : (seg.domain ?? "—"), false),
-                ("Window", seg.isPrivate ? "— redacted" : (seg.title ?? "—"), false),
-                ("Path / URL", seg.isPrivate ? "— redacted" : (seg.path ?? "—"), true),
-                ("Source", sourceLabel, false),
-            ])
-            let on = app.focus == seg.key
-            Button { app.focus = on ? nil : seg.key } label: {
-                Text(on ? "Show all activity" : "Highlight \(seg.key.label)").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(SecondaryButtonStyle())
-        }
-    }
-
-    private var sourceLabel: String {
-        switch seg.source {
-        case ActivitySource.macosTracker.rawValue: "macOS tracker · AX + AppleEvent"
-        case ActivitySource.iosScreentime.rawValue: "Screen Time import"
-        case ActivitySource.callDetector.rawValue: "Call detector"
-        case ActivitySource.idleResolved.rawValue: "Idle prompt"
-        default: seg.source
-        }
     }
 }

@@ -5,7 +5,7 @@ struct ReviewView: View {
     @EnvironmentObject var app: AppModel
     @StateObject private var vm = ReviewModel()
 
-    private struct LoadKey: Hashable { var day: Date; var range: ReviewModel.RangeKind; var version: Int }
+    private struct LoadKey: Hashable { var day: Date; var version: Int }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +21,7 @@ struct ReviewView: View {
         }
         .onAppear { vm.attach(app) }
         .onChange(of: app.focus) { _, _ in vm.selection = nil }
-        .task(id: LoadKey(day: app.reviewDay, range: vm.rangeKind, version: app.dataVersion)) {
+        .task(id: LoadKey(day: app.reviewDay, version: app.dataVersion)) {
             vm.attach(app)
             vm.load()
         }
@@ -32,30 +32,20 @@ struct ReviewView: View {
     private var header: some View {
         HStack(spacing: 16) {
             HStack(spacing: 4) {
-                IconButton(systemName: "chevron.left", label: "Previous day") { shiftDay(-1) }
-                Button("Today") { app.reviewDay = Calendar.current.startOfDay(for: Date()) }
+                IconButton(systemName: "chevron.left", label: "Previous week") { shiftWeek(-1) }
+                Button("This week") { app.reviewDay = Calendar.current.startOfDay(for: Date()) }
                     .buttonStyle(SmallBorderedButtonStyle())
-                IconButton(systemName: "chevron.right", label: "Next day") { shiftDay(1) }
+                IconButton(systemName: "chevron.right", label: "Next week") { shiftWeek(1) }
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(vm.range.map(DateText.range) ?? DateText.long(app.reviewDay))
-                    .font(.system(size: 18, weight: .bold)).tracking(-0.2)
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.muted)
-            }
+            Text(vm.range.map(DateText.range) ?? DateText.long(app.reviewDay))
+                .font(.system(size: 18, weight: .bold)).tracking(-0.2)
+                .allowsHitTesting(false)
             Spacer(minLength: 8)
             if let key = app.focus { focusChip(key) }
-            SegmentedPicker(options: ReviewModel.RangeKind.allCases, selection: $vm.rangeKind, label: { $0.rawValue })
-            SegmentedPicker(options: ReviewModel.Zoom.allCases, selection: $vm.zoom, label: { $0.rawValue }, mono: true)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-    }
-
-    private var subtitle: String {
-        let tracked = "\(DurationFormat.compact(vm.trackedSeconds)) tracked"
-        let n = vm.usage?.items.count ?? 0
-        if n == 0 { return tracked }
-        return tracked + " · \(n) " + (n == 1 ? "app or site" : "apps and sites")
+        .background(WindowDragArea())
     }
 
     /// "Showing only github.com · 1h 2m  ✕"
@@ -76,29 +66,24 @@ struct ReviewView: View {
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.accentBorder))
     }
 
-    private func shiftDay(_ n: Int) {
-        let step = n * vm.rangeKind.days
-        app.reviewDay = Calendar.current.date(byAdding: .day, value: step, to: app.reviewDay) ?? app.reviewDay
+    private func shiftWeek(_ n: Int) {
+        app.reviewDay = Calendar.current.date(byAdding: .day, value: n * 7, to: app.reviewDay) ?? app.reviewDay
     }
 
-    // MARK: Timeline
+    // MARK: Week Charts
 
     private var timeline: some View {
-        GeometryReader { g in
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(vm.days, id: \.start) { day in
-                        if vm.days.count > 1 {
-                            Text(DateText.long(day.start))
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Calendar.current.isDateInToday(day.start) ? Theme.accent : Theme.ink2)
-                                .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 4)
-                        }
-                        DayTimeline(vm: vm, day: day, width: g.size.width)
-                    }
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(vm.hourlyDays) { dayUsage in
+                    DayHourlyChart(vm: vm, dayUsage: dayUsage)
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .background(Color.clear.contentShape(Rectangle()).onTapGesture { vm.selection = nil })
         .frame(minWidth: 560)
     }
 }

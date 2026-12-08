@@ -8,7 +8,10 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Settings").font(.system(size: 22, weight: .bold)).tracking(-0.3)
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 6)
+                .background(WindowDragArea())
             HStack(spacing: 22) {
                 ForEach(AppModel.SettingsTab.allCases) { t in
                     let on = app.settingsTab == t
@@ -24,6 +27,7 @@ struct SettingsView: View {
                 Spacer()
             }
             .padding(.horizontal, 28)
+            .background(WindowDragArea())
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
             ScrollView {
                 Group {

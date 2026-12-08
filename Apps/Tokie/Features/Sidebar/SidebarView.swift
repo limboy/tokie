@@ -6,12 +6,18 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Color.clear.frame(height: 22) // traffic lights
-            HStack(spacing: 10) {
-                LogoMark()
-                Text("Tokie").font(.system(size: 16, weight: .bold)).tracking(-0.2)
+            VStack(alignment: .leading, spacing: 20) {
+                Color.clear.frame(height: 22) // traffic lights
+                HStack(spacing: 10) {
+                    LogoMark()
+                    Text("Tokie").font(.system(size: 16, weight: .bold)).tracking(-0.2)
+                }
+                .padding(.horizontal, 6)
+                .allowsHitTesting(false)
             }
-            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 14)
+            .background(WindowDragArea())
 
             VStack(spacing: 2) {
                 ForEach(AppModel.Screen.allCases) { s in
@@ -36,7 +42,6 @@ struct SidebarView: View {
             HelperStatusCard()
         }
         .padding(.horizontal, 12)
-        .padding(.top, 14)
         .padding(.bottom, 16)
         .frame(width: 232)
         .frame(maxHeight: .infinity)

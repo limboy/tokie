@@ -21,6 +21,7 @@ struct OverviewView: View {
             header
                 .padding(.horizontal, 28)
                 .padding(.vertical, 14)
+                .background(WindowDragArea())
             Rectangle().fill(Theme.border).frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -50,6 +51,7 @@ struct OverviewView: View {
                 Text("\(DateText.range(range)) · same totals as the timeline, reports, CLI and MCP")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
+            .allowsHitTesting(false)
             Spacer()
             SegmentedPicker(options: RangeKind.allCases, selection: $rangeKind, label: { $0.rawValue })
             Button("Export…") { app.screen = .reports }.buttonStyle(SmallBorderedButtonStyle())

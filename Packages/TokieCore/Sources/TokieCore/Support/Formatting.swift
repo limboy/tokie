@@ -76,6 +76,14 @@ public struct DayRange: Sendable, Hashable {
         return DayRange(start: calendar.date(byAdding: .day, value: -(count - 1), to: last.start)!, end: last.end)
     }
 
+    /// The calendar week (7 days, respecting `calendar.firstWeekday`) containing `date`.
+    public static func week(containing date: Date, calendar: Calendar = .current) -> DayRange {
+        if let iv = calendar.dateInterval(of: .weekOfYear, for: date) {
+            return DayRange(start: iv.start, end: iv.end)
+        }
+        return days(endingOn: date, count: 7, calendar: calendar)
+    }
+
     public var days: [DayRange] {
         var out: [DayRange] = []
         var cur = start

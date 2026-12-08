@@ -25,11 +25,11 @@ struct TokieApp: App {
                         .keyboardShortcut(KeyEquivalent(Character(String(s.shortcut))), modifiers: .command)
                 }
                 Divider()
-                Button("Previous Day") { model.reviewDay = Calendar.current.date(byAdding: .day, value: -1, to: model.reviewDay) ?? model.reviewDay }
+                Button("Previous Week") { model.reviewDay = Calendar.current.date(byAdding: .day, value: -7, to: model.reviewDay) ?? model.reviewDay }
                     .keyboardShortcut("[", modifiers: .command)
-                Button("Next Day") { model.reviewDay = Calendar.current.date(byAdding: .day, value: 1, to: model.reviewDay) ?? model.reviewDay }
+                Button("Next Week") { model.reviewDay = Calendar.current.date(byAdding: .day, value: 7, to: model.reviewDay) ?? model.reviewDay }
                     .keyboardShortcut("]", modifiers: .command)
-                Button("Today") { model.reviewDay = Calendar.current.startOfDay(for: Date()) }
+                Button("This Week") { model.reviewDay = Calendar.current.startOfDay(for: Date()) }
                     .keyboardShortcut("t", modifiers: .command)
             }
             CommandGroup(replacing: .appSettings) {
