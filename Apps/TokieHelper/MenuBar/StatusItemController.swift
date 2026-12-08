@@ -184,6 +184,7 @@ struct MenuBarPopoverView: View {
                 .keyboardShortcut("o")
             link("Settings…", "⌘,") { actions?.openMainApp(path: "open?view=settings") }
                 .keyboardShortcut(",")
+            link("Check for Updates…", "") { actions?.openMainApp(path: "check-for-updates") }
             link("Quit TokieHelper", "⌘Q") { actions?.quitHelper() }
                 .keyboardShortcut("q")
         }

@@ -13,7 +13,7 @@ struct AppAlert: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case permissions = "Permissions", tracking = "Tracking", reports = "Reports", cli = "CLI"
+        case permissions = "Permissions", tracking = "Tracking", reports = "Reports", cli = "CLI", updates = "Updates"
         var id: String { rawValue }
 
         var systemImage: String {
@@ -22,6 +22,7 @@ final class AppModel: ObservableObject {
             case .tracking: "clock"
             case .reports: "chart.bar.xaxis"
             case .cli: "terminal"
+            case .updates: "arrow.down.circle"
             }
         }
     }
@@ -38,6 +39,7 @@ final class AppModel: ObservableObject {
     /// Bumped whenever the database changes (here or in another process) so screens reload.
     @Published var dataVersion = 0
     @Published var settings = TokieSettings()
+    let updater = UpdateController()
 
     private(set) var db: DatabaseManager!
     private(set) var store: TokieStore!
@@ -161,6 +163,9 @@ final class AppModel: ObservableObject {
                 } else if v == "reports" {
                     settingsTab = .reports
                     openSettings()
+                } else if v == "updates" {
+                    settingsTab = .updates
+                    openSettings()
                 }
             }
             if let d = q["date"], let day = TimeFormat.parseISODay(d) { reviewDay = day }
@@ -168,6 +173,8 @@ final class AppModel: ObservableObject {
             helperCall("pause", q["minutes"].map { ["minutes": $0] } ?? [:])
         case "resume":
             helperCall("resume")
+        case "check-for-updates":
+            updater.checkForUpdates()
         default:
             break
         }

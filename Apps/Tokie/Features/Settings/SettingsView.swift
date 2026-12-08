@@ -12,6 +12,7 @@ struct SettingsView: View {
             pane(.tracking) { TrackingTab() }
             pane(.reports) { ReportsView() }
             pane(.cli) { CLITab() }
+            pane(.updates) { UpdatesTab(updater: app.updater) }
         }
     }
 
@@ -441,5 +442,55 @@ struct CLITab: View {
             message = error.localizedDescription
         }
         refresh()
+    }
+}
+
+// MARK: - Updates
+
+struct UpdatesTab: View {
+    @ObservedObject var updater: UpdateController
+
+    var body: some View {
+        SettingsForm {
+            Section {
+                LabeledContent {
+                    if updater.availableVersion != nil {
+                        Button("Check for Updates…") { updater.checkForUpdates() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!updater.canCheckForUpdates)
+                    } else {
+                        Button("Check for Updates…") { updater.checkForUpdates() }
+                            .disabled(!updater.canCheckForUpdates)
+                    }
+                } label: {
+                    Text("Tokie \(updater.currentVersionDescription)")
+                    Text(statusSubtitle)
+                }
+
+                Toggle(isOn: $updater.automaticallyChecksForUpdates) {
+                    Text("Automatically check for updates")
+                    Text("Checks once a day in the background.")
+                }
+
+                Toggle(isOn: $updater.automaticallyDownloadsUpdates) {
+                    Text("Automatically download updates")
+                    Text("Downloads updates in the background and installs them on quit.")
+                }
+                .disabled(!updater.automaticallyChecksForUpdates)
+            } header: {
+                Text("Software Update")
+            }
+        }
+        .toggleStyle(.switch)
+    }
+
+    private var statusSubtitle: String {
+        if let available = updater.availableVersion {
+            return "Version \(available) is available."
+        }
+        if let lastCheck = updater.lastUpdateCheckDate {
+            return "Last checked \(lastCheck.formatted(date: .abbreviated, time: .shortened))."
+        }
+        return "Never checked for updates."
     }
 }

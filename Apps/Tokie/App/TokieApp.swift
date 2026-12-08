@@ -18,6 +18,9 @@ struct TokieApp: App {
         .defaultSize(width: 1200, height: 880)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommandView(updater: model.updater)
+            }
             CommandMenu("Go") {
                 Button("Previous Week") { model.shiftWeek(-1) }
                     .keyboardShortcut("[", modifiers: .command)
@@ -36,6 +39,17 @@ struct TokieApp: App {
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
+    }
+}
+
+private struct CheckForUpdatesCommandView: View {
+    @ObservedObject var updater: UpdateController
+
+    var body: some View {
+        Button("Check for Updates…") {
+            updater.checkForUpdates()
+        }
+        .disabled(!updater.canCheckForUpdates)
     }
 }
 

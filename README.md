@@ -124,3 +124,16 @@ Run the Swift package test suites for `TokieCore` and `TokieTracking`:
 swift test --package-path Packages/TokieCore
 swift test --package-path Packages/TokieTracking
 ```
+
+## Auto-Updates & Releases
+
+Tokie uses [Sparkle 2](https://sparkle-project.org/) to check for updates from GitHub Releases (`https://github.com/limboy/tokie/releases/latest/download/appcast.xml`) and display release notes directly inside the update dialog (`Settings › Updates`, `Tokie › Check for Updates…`, or the menu bar popover).
+
+To build, sign, notarize, and publish a release via GitHub Actions:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Release notes are read from the matching section in `CHANGELOG.md` (if present) or generated from commit messages since the previous tag, then embedded in `appcast.xml` with cumulative history across skipped versions.

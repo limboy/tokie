@@ -83,7 +83,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Restart on update (§4.1 step 3): when the bundle's version changes and settles, exit non-zero.
-        versionWatcher = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        versionWatcher = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkBundleVersion() }
         }
         maintenanceTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
@@ -105,19 +105,23 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         exit(0) // clean exit: launchd's KeepAlive {SuccessfulExit=false} won't relaunch
     }
 
+    func restartForUpdate() {
+        NSLog("TokieHelper: restarting (\(launchedVersion)).")
+        collector.flushAndClose()
+        server.stop()
+        exit(75) // non-zero: launchd relaunches from the new bundle
+    }
+
     private func checkBundleVersion() {
         let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
         let versionChanged = (NSDictionary(contentsOf: plist)?["CFBundleVersion"] as? String).map { $0 != launchedVersion } ?? false
         let execMod = try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        let binaryRebuilt = execMod.flatMap { m in launchedExecutableModDate.map { m > $0 } } ?? false
+        let binaryRebuilt = execMod.flatMap { m in launchedExecutableModDate.map { m != $0 } } ?? false
         guard versionChanged || binaryRebuilt else { return }
         let modified = max((try? plist.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast,
                            execMod ?? .distantPast)
         guard Date().timeIntervalSince(modified) > 5 else { return }
-        NSLog("TokieHelper: bundle updated (\(launchedVersion)); restarting.")
-        collector.flushAndClose()
-        server.stop()
-        exit(75) // non-zero: launchd relaunches from the new bundle
+        restartForUpdate()
     }
 
     private func runMaintenance() {
@@ -148,6 +152,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             return .success(helperStatus())
         case "quit":
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.quit() }
+            return .success(Empty())
+        case "restart":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.restartForUpdate() }
             return .success(Empty())
         case "permission_status":
             return .success(PermissionProbe.status())

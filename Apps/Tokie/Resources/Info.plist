@@ -22,5 +22,10 @@
 		</dict>
 	</array>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>SUFeedURL</key><string>https://github.com/limboy/tokie/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key><string>ikRtg7CGWWK5BRagSZAGphjiPb/GT7NpBWC4bAsfilI=</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUAutomaticallyUpdate</key><false/>
+	<key>SUScheduledCheckInterval</key><integer>86400</integer>
 </dict>
 </plist>

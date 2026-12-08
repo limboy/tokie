@@ -22,6 +22,9 @@ packages:
     path: Packages/TokieCore
   TokieTracking:
     path: Packages/TokieTracking
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.10.1
 targets:
   Tokie:
     type: application
@@ -48,6 +51,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: TokieCore
+      - package: Sparkle
       - target: TokieHelper
         embed: true
         codeSign: true

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Run TokieCore tests
+        run: swift test --package-path Packages/TokieCore
+
+      - name: Run TokieTracking tests
+        run: swift test --package-path Packages/TokieTracking
+
+      - name: Run release script tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build Tokie (Debug)
+        run: |
+          xcodebuild \
+            -project Tokie.xcodeproj \
+            -scheme Tokie \
+            -configuration Debug \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify app bundle layout and Sparkle config
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Debug/Tokie.app"
+          HELPER="$APP/Contents/Library/LoginItems/TokieHelper.app"
+          test -d "$APP"
+          test -d "$HELPER"
+          test -x "$APP/Contents/Helpers/tokie"
+          test -f "$APP/Contents/Library/LaunchAgents/com.tokie.helper.plist"
+          test -d "$APP/Contents/Frameworks/Sparkle.framework"
+          test ! -e "$HELPER/Contents/Frameworks/Sparkle.framework"
+
+          INFO="$APP/Contents/Info.plist"
+          SU_FEED="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$INFO")"
+          SU_KEY="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$INFO")"
+          test -n "$SU_FEED"
+          test -n "$SU_KEY"

@@ -31,6 +31,12 @@ final class HelperManager {
         return (v?.isEmpty ?? true) ? nil : v
     }
 
+    private var expectedHelperVersion: String? {
+        let helperPlist = helperURL.appendingPathComponent("Contents/Info.plist")
+        if let v = NSDictionary(contentsOf: helperPlist)?["CFBundleVersion"] as? String { return v }
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    }
+
     func ensureRunning() {
         if devHome == nil, service.status != .enabled {
             do { try service.register() } catch { NSLog("Tokie: helper registration failed: \(error.localizedDescription)") }
@@ -45,6 +51,15 @@ final class HelperManager {
             }
             if let status {
                 guard isStale(status) else { return }
+                if devHome == nil, service.status == .enabled,
+                   (try? await client.callAsync("restart", as: Empty.self)) != nil {
+                    for _ in 0..<5 {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        if let current = try? await client.callAsync("ping", as: HelperStatus.self), !isStale(current) {
+                            return
+                        }
+                    }
+                }
                 if (try? await client.callAsync("quit", as: Empty.self)) == nil {
                     kill(status.pid, SIGTERM)
                 }
@@ -57,6 +72,7 @@ final class HelperManager {
 
     private func isStale(_ status: HelperStatus) -> Bool {
         if status.bundlePath != helperURL.path { return true }
+        if let expectedHelperVersion, status.version != expectedHelperVersion { return true }
         guard let launchedAt = status.launchedAt else { return true }
         let execURL = helperURL.appendingPathComponent("Contents/MacOS/TokieHelper")
         if let mod = try? execURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
