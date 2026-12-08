@@ -49,9 +49,7 @@ final class AppModel: ObservableObject {
     @Published var screen: Screen = .review
     @Published var settingsTab: SettingsTab = .permissions
     @Published var reviewDay = Calendar.current.startOfDay(for: Date())
-    /// Today's time by app and site, for the sidebar.
-    @Published var today: UsageReport?
-    /// App or site picked in the sidebar: the timeline highlights only its activity.
+    /// App or site picked on the timeline or inspector: the timeline highlights only its activity.
     @Published var focus: UsageKey?
     @Published var helper: HelperStatus?
     @Published var helperError: String?
@@ -96,7 +94,6 @@ final class AppModel: ObservableObject {
     func reload() {
         guard let store else { return }
         settings = store.settings()
-        today = try? store.usage(DayRange.day(containing: Date()))
         dataVersion += 1
     }
 
@@ -163,19 +160,6 @@ final class AppModel: ObservableObject {
             helperCall("resume")
         default:
             break
-        }
-    }
-
-    // MARK: Focus
-
-    /// Sidebar click: show today's timeline with only this app or site highlighted; click again to clear.
-    func toggleFocus(_ key: UsageKey) {
-        if focus == key && screen == .review {
-            focus = nil
-        } else {
-            focus = key
-            reviewDay = Calendar.current.startOfDay(for: Date())
-            screen = .review
         }
     }
 }

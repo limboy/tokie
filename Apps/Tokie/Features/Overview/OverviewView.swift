@@ -30,7 +30,7 @@ struct OverviewView: View {
                 }
             }
             .padding(.horizontal, 28)
-            .padding(.top, 30)
+            .padding(.top, 36)
             .padding(.bottom, 28)
         }
         .task(id: LoadKey(range: rangeKind, version: app.dataVersion)) {

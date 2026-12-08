@@ -8,7 +8,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Settings").font(.system(size: 22, weight: .bold)).tracking(-0.3)
-                .padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 14)
+                .padding(.horizontal, 28).padding(.top, 36).padding(.bottom, 14)
             HStack(spacing: 22) {
                 ForEach(AppModel.SettingsTab.allCases) { t in
                     let on = app.settingsTab == t

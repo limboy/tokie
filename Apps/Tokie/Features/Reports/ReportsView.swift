@@ -64,7 +64,7 @@ struct ReportsView: View {
                     summary
                     table
                 }
-                .padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 28)
+                .padding(.horizontal, 28).padding(.top, 36).padding(.bottom, 28)
             }
             Rectangle().fill(Theme.border).frame(width: 1)
             exportPanel.frame(width: 340).background(Theme.panel)

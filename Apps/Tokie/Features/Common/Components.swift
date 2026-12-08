@@ -31,25 +31,41 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ink2)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Theme.canvas))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.border2))
-                .contentShape(Rectangle())
+                .frame(width: 30)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SmallBorderedButtonStyle(horizontalPadding: 0))
         .accessibilityLabel(label)
     }
 }
 
 struct SmallBorderedButtonStyle: ButtonStyle {
+    var horizontalPadding: CGFloat = 12
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Theme.canvas.opacity(configuration.isPressed ? 0.7 : 1)))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.border2))
-            .contentShape(Rectangle())
+        BodyView(configuration: configuration, horizontalPadding: horizontalPadding)
+    }
+
+    private struct BodyView: View {
+        let configuration: Configuration
+        let horizontalPadding: CGFloat
+        @State private var hovered = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, horizontalPadding)
+                .frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 7).fill(fill))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.border2))
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
+        }
+
+        private var fill: Color {
+            if configuration.isPressed { return Theme.selectedRow }
+            if hovered { return Theme.panel }
+            return Theme.canvas
+        }
     }
 }
 

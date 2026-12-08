@@ -81,9 +81,98 @@ struct RootView: View {
                 .background(Theme.canvas)
             }
             .ignoresSafeArea()
+            .background(WindowConfigurator())
             .foregroundStyle(Theme.ink)
             .alert(item: $model.alert) { a in
                 Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
+            }
+        }
+    }
+}
+
+/// Insets the hidden-titlebar traffic-light buttons to align with the sidebar logo.
+private struct WindowConfigurator: NSViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = HostView()
+        view.onAttach = { [weak coordinator = context.coordinator] window in
+            coordinator?.attach(to: window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if let window = nsView.window {
+            context.coordinator.attach(to: window)
+        }
+    }
+
+    private final class HostView: NSView {
+        var onAttach: ((NSWindow) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { onAttach?(window) }
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        private weak var observedWindow: NSWindow?
+        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+
+        deinit {
+            for o in observers { NotificationCenter.default.removeObserver(o) }
+        }
+
+        func attach(to window: NSWindow) {
+            if observedWindow !== window {
+                for o in observers { NotificationCenter.default.removeObserver(o) }
+                observers.removeAll()
+                observedWindow = window
+
+                let nc = NotificationCenter.default
+                let windowNames: [Notification.Name] = [
+                    NSWindow.didResizeNotification,
+                    NSWindow.didEndLiveResizeNotification,
+                    NSWindow.didBecomeKeyNotification,
+                    NSWindow.didExitFullScreenNotification,
+                ]
+                for name in windowNames {
+                    observers.append(nc.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                        MainActor.assumeIsolated {
+                            if let window { self?.apply(to: window) }
+                        }
+                    })
+                }
+                if let sv = window.standardWindowButton(.closeButton)?.superview {
+                    sv.postsFrameChangedNotifications = true
+                    observers.append(nc.addObserver(forName: NSView.frameDidChangeNotification, object: sv, queue: .main) { [weak self, weak window] _ in
+                        MainActor.assumeIsolated {
+                            if let window { self?.apply(to: window) }
+                        }
+                    })
+                }
+            }
+            apply(to: window)
+            DispatchQueue.main.async { [weak self, weak window] in
+                if let window { self?.apply(to: window) }
+            }
+        }
+
+        private func apply(to window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            let leftX: CGFloat = 18
+            let spacing: CGFloat = 22
+            let topInset: CGFloat = 16
+            let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            for (i, type) in types.enumerated() {
+                guard let btn = window.standardWindowButton(type), let sv = btn.superview else { continue }
+                let x = leftX + CGFloat(i) * spacing
+                let y = sv.isFlipped ? topInset : max(0, sv.bounds.height - topInset - btn.frame.height)
+                if abs(btn.frame.origin.x - x) > 0.5 || abs(btn.frame.origin.y - y) > 0.5 {
+                    btn.setFrameOrigin(NSPoint(x: x, y: y))
+                }
             }
         }
     }

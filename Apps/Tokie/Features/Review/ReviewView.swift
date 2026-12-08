@@ -48,8 +48,8 @@ struct ReviewView: View {
             SegmentedPicker(options: ReviewModel.Zoom.allCases, selection: $vm.zoom, label: { $0.rawValue }, mono: true)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .padding(.top, 8)
+        .padding(.top, 36)
+        .padding(.bottom, 14)
     }
 
     private var subtitle: String {
@@ -86,33 +86,20 @@ struct ReviewView: View {
 
     private var timeline: some View {
         GeometryReader { g in
-            VStack(spacing: 0) {
-                trackHeader
-                Rectangle().fill(Theme.border).frame(height: 1)
-                ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(vm.days, id: \.start) { day in
-                            if vm.days.count > 1 {
-                                Text(DateText.long(day.start))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Calendar.current.isDateInToday(day.start) ? Theme.accent : Theme.ink2)
-                                    .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 4)
-                            }
-                            DayTimeline(vm: vm, day: day, width: g.size.width)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(vm.days, id: \.start) { day in
+                        if vm.days.count > 1 {
+                            Text(DateText.long(day.start))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Calendar.current.isDateInToday(day.start) ? Theme.accent : Theme.ink2)
+                                .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 4)
                         }
+                        DayTimeline(vm: vm, day: day, width: g.size.width)
                     }
                 }
             }
         }
         .frame(minWidth: 560)
-    }
-
-    private var trackHeader: some View {
-        HStack(spacing: 0) {
-            Color.clear.frame(width: DayTimeline.gutter)
-            SectionLabel("Mac activity").padding(.horizontal, 8)
-            Spacer()
-        }
-        .frame(height: 36)
     }
 }
