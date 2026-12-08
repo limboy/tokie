@@ -2,51 +2,50 @@ import AppKit
 import SwiftUI
 import TokieCore
 
+/// The standard macOS settings window: icon tabs in the toolbar, grouped forms in each pane.
 struct SettingsView: View {
     @EnvironmentObject var app: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 22) {
-                ForEach(AppModel.SettingsTab.allCases) { t in
-                    let on = app.settingsTab == t
-                    Button { app.settingsTab = t } label: {
-                        // The hidden semibold copy reserves the selected width, so tabs don't shift when switching.
-                        Text(t.rawValue).font(.system(size: 13, weight: .semibold)).hidden()
-                            .overlay {
-                                Text(t.rawValue).font(.system(size: 13, weight: on ? .semibold : .medium))
-                                    .foregroundStyle(on ? Theme.ink : Theme.muted)
-                            }
-                            .padding(.vertical, 10)
-                            .overlay(alignment: .bottom) { Rectangle().fill(on ? Theme.ink : .clear).frame(height: 2) }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 24)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-
-            if app.settingsTab == .reports {
-                ReportsView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    Group {
-                        switch app.settingsTab {
-                        case .permissions: PermissionsTab()
-                        case .tracking: TrackingTab()
-                        case .cli: CLITab()
-                        case .reports: EmptyView()
-                        }
-                    }
-                    .frame(maxWidth: 920, alignment: .leading)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+        TabView(selection: $app.settingsTab) {
+            pane(.permissions) { PermissionsTab() }
+            pane(.tracking) { TrackingTab() }
+            pane(.reports) { ReportsView() }
+            pane(.cli) { CLITab() }
         }
+    }
+
+    private func pane<Content: View>(_ tab: AppModel.SettingsTab, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .tabItem { Label(tab.rawValue, systemImage: tab.systemImage) }
+            .tag(tab)
+    }
+}
+
+/// Fixed-width grouped form sized to its content, shared by every settings pane.
+struct SettingsForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .frame(width: 620)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "● Granted" — a colored dot with a secondary label, as in System Settings.
+private struct StatusLabel: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).foregroundStyle(.secondary)
+        }
+        .fixedSize()
     }
 }
 
@@ -60,86 +59,122 @@ struct PermissionsTab: View {
     @State private var hint: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Circle().fill(app.helper == nil ? Theme.red : Theme.green).frame(width: 10, height: 10)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(app.helper == nil ? "TokieHelper isn’t running" : "TokieHelper is running").font(.system(size: 13, weight: .semibold))
-                    Text(app.helper == nil
-                         ? "Start it to record activity and to check permissions. \(HelperManager.shared.statusText)."
-                         : "Accessibility is listed under TokieHelper; Automation may appear under Tokie or TokieHelper in System Settings.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                if app.helper == nil {
-                    Button("Start helper") {
-                        HelperManager.shared.launchDirectly()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { app.refreshHelper(); Task { await load() } }
+        SettingsForm {
+            Section {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        if loading { ProgressView().controlSize(.small) }
+                        if app.helper == nil {
+                            Button("Start Helper") {
+                                HelperManager.shared.launchDirectly()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { app.refreshHelper(); Task { await load() } }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button("Check Again") { hint = nil; Task { await load() } }
+                            .disabled(loading)
                     }
-                    .buttonStyle(SmallBorderedButtonStyle())
+                } label: {
+                    Label {
+                        Text(app.helper == nil ? "TokieHelper isn’t running" : "TokieHelper is running")
+                        Text(app.helper == nil
+                             ? "Start it to record activity and check permissions. \(HelperManager.shared.statusText)."
+                             : "Accessibility is listed under TokieHelper; Automation may appear under Tokie or TokieHelper.")
+                    } icon: {
+                        Circle().fill(app.helper == nil ? Theme.red : Theme.green).frame(width: 9, height: 9)
+                    }
                 }
-                Button { hint = nil; Task { await load() } } label: {
-                    HStack(spacing: 6) { if loading { ProgressView().controlSize(.mini) }; Text("Re-check") }
-                }
-                .buttonStyle(SmallBorderedButtonStyle())
             }
-            .sectionCard()
 
             if let s = status {
-                VStack(spacing: 0) {
-                    permRow("Accessibility", "Required", "Reads window titles and document paths, and Firefox/Ladybird address bars.",
-                            s.accessibility, action: s.accessibility == .granted ? "Open System Settings" : "Grant access") {
+                Section {
+                    permRow("Accessibility", required: true,
+                            "Reads window titles and document paths, and Firefox/Ladybird address bars.",
+                            s.accessibility, action: s.accessibility == .granted ? "Open Settings" : "Grant Access") {
                         if s.accessibility == .granted { openPane("Privacy_Accessibility") } else { request("request_accessibility") }
                     }
-                    divider
                     let pending = pendingBrowser(s)
-                    permRow("Automation", "Per browser", "Reads the active tab URL and title. Never prompts while tracking.",
-                            automationState(s), action: pending.map { "Authorize \($0.name)" } ?? "Open System Settings") {
+                    permRow("Automation", required: true, "Reads the active tab’s address and title. Never prompts while tracking.",
+                            automationState(s), action: pending.map { "Authorize \($0.name)" } ?? "Open Settings") {
                         if let b = pending { requestAutomation(b) } else { openPane("Privacy_Automation") }
                     }
-                    if !s.automation.isEmpty {
-                        FlowRow(spacing: 8) {
-                            ForEach(s.automation, id: \.bundleId) { b in
-                                Button { handleBrowserPill(b) } label: {
-                                    HStack(spacing: 6) {
-                                        Circle().fill(color(b.state)).frame(width: 7, height: 7)
-                                        Text("\(b.name) · \(browserPillLabel(b))")
-                                            .font(.system(size: 11))
-                                    }
-                                    .padding(.horizontal, 10).frame(height: 24)
-                                    .background(Capsule().fill(Theme.panel))
-                                    .overlay(Capsule().stroke(Theme.border))
-                                    .contentShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(requesting)
-                                .help(browserPillHelp(b))
-                            }
-                        }
-                        .padding(.leading, 150).padding(.bottom, 12).padding(.horizontal, 16)
-                    }
-                    divider
-                    permRow("Screen Recording", "Optional", "Fallback for apps that hide window titles, such as Premiere Pro.",
-                            s.screenRecording, action: s.screenRecording == .granted ? "Open System Settings" : "Enable") {
+                    permRow("Screen Recording", required: false, "Optional fallback for apps that hide window titles, such as Premiere Pro.",
+                            s.screenRecording, action: s.screenRecording == .granted ? "Open Settings" : "Enable") {
                         if s.screenRecording == .granted { openPane("Privacy_ScreenCapture") } else { request("request_screen_recording") }
                     }
+                } header: {
+                    Text("Permissions")
+                } footer: {
+                    if let hint { Text(hint).foregroundStyle(.secondary) }
                 }
-                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
-                if let hint {
-                    Text(hint)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.muted)
-                        .padding(.horizontal, 4)
+
+                if !s.automation.isEmpty {
+                    Section {
+                        ForEach(s.automation, id: \.bundleId) { b in browserRow(b) }
+                    } header: {
+                        Text("Browsers")
+                    } footer: {
+                        Text("Safari, Chrome and similar browsers need Automation; Firefox and Ladybird use Accessibility.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else if app.helper != nil {
-                ProgressView().frame(maxWidth: .infinity).padding(30)
+                Section {
+                    HStack {
+                        Spacer()
+                        ProgressView().controlSize(.small)
+                        Text("Checking permissions…").foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                }
             }
         }
         .task(id: app.helper != nil) { await load() }
     }
 
-    private var divider: some View { Rectangle().fill(Theme.border).frame(height: 1) }
+    private func permRow(_ name: String, required: Bool, _ why: String, _ st: PermissionState,
+                         action: String, perform: @escaping () -> Void) -> some View {
+        let urgent = st == .needsAttention || st == .denied || (st == .notDetermined && required)
+        return LabeledContent {
+            HStack(spacing: 10) {
+                StatusLabel(text: label(st), color: color(st))
+                if urgent {
+                    Button(action, action: perform).buttonStyle(.borderedProminent)
+                } else {
+                    Button(action, action: perform)
+                }
+            }
+        } label: {
+            Text(name)
+            Text(why)
+        }
+    }
+
+    private func browserRow(_ b: PermissionStatus.Browser) -> some View {
+        LabeledContent {
+            HStack(spacing: 10) {
+                StatusLabel(text: browserStateLabel(b), color: color(b.state))
+                Button(browserAction(b)) { handleBrowser(b) }
+                    .disabled(requesting)
+                    .help(browserHelp(b))
+            }
+        } label: {
+            Label {
+                Text(b.name)
+            } icon: {
+                if let icon = Self.appIcon(b.bundleId) {
+                    Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: "globe")
+                }
+            }
+        }
+    }
+
+    private static func appIcon(_ bundleId: String) -> NSImage? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return nil }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }
 
     private func load() async {
         loading = true
@@ -166,10 +201,10 @@ struct PermissionsTab: View {
                 await load()
                 switch res["state"] {
                 case PermissionState.denied.rawValue:
-                    hint = "Automation for \(b.name) is denied. Enable it in System Settings › Privacy & Security › Automation."
+                    hint = "Automation for \(b.name) is turned off. Turn it on in System Settings › Privacy & Security › Automation."
                     openPane("Privacy_Automation")
                 case PermissionState.notDetermined.rawValue:
-                    hint = "Open \(b.name) first, then click Authorize \(b.name) again."
+                    hint = "Open \(b.name) first, then click Authorize again."
                 default:
                     break
                 }
@@ -179,7 +214,7 @@ struct PermissionsTab: View {
         }
     }
 
-    private func handleBrowserPill(_ b: PermissionStatus.Browser) {
+    private func handleBrowser(_ b: PermissionStatus.Browser) {
         if b.usesAccessibility {
             if b.state == .granted { openPane("Privacy_Accessibility") } else { request("request_accessibility") }
         } else if b.state == .granted || b.state == .denied {
@@ -189,22 +224,27 @@ struct PermissionsTab: View {
         }
     }
 
-    private func browserPillLabel(_ b: PermissionStatus.Browser) -> String {
+    private func browserStateLabel(_ b: PermissionStatus.Browser) -> String {
         switch b.state {
-        case .granted: "allowed"
-        case .denied: "denied"
-        case .needsAttention: "allow"
-        case .notDetermined, .optionalOff: "not open"
+        case .granted: "Allowed"
+        case .denied: "Turned off"
+        case .needsAttention: "Needs permission"
+        case .notDetermined, .optionalOff: "Not open"
         }
     }
 
-    private func browserPillHelp(_ b: PermissionStatus.Browser) -> String {
+    private func browserAction(_ b: PermissionStatus.Browser) -> String {
+        if b.state == .granted || b.state == .denied { return "Open Settings" }
+        return b.usesAccessibility ? "Grant Access" : "Authorize"
+    }
+
+    private func browserHelp(_ b: PermissionStatus.Browser) -> String {
         if b.usesAccessibility {
-            return b.state == .granted ? "Open Accessibility settings" : "\(b.name) uses Accessibility"
+            return b.state == .granted ? "Open Accessibility settings" : "\(b.name) is read through Accessibility"
         }
         switch b.state {
         case .granted: return "Open Automation settings"
-        case .denied: return "Open Automation settings to re-enable \(b.name)"
+        case .denied: return "Open Automation settings to turn \(b.name) back on"
         case .needsAttention: return "Ask macOS for permission to read \(b.name) tabs"
         case .notDetermined, .optionalOff: return "Open \(b.name) and ask macOS for permission"
         }
@@ -246,31 +286,8 @@ struct PermissionsTab: View {
         case .needsAttention: "Needs attention"
         case .notDetermined: "Not set up"
         case .denied: "Not granted"
-        case .optionalOff: "Optional · off"
+        case .optionalOff: "Off"
         }
-    }
-
-    private func permRow(_ name: String, _ need: String, _ why: String, _ st: PermissionState,
-                         action: String, perform: @escaping () -> Void) -> some View {
-        let primary = st == .needsAttention || st == .denied || (st == .notDetermined && need != "Optional")
-        return HStack(spacing: 14) {
-            HStack(spacing: 6) {
-                Circle().fill(color(st)).frame(width: 8, height: 8)
-                Text(label(st)).font(.system(size: 11, weight: .semibold))
-            }
-            .frame(width: 136, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                (Text(name).fontWeight(.semibold) + Text(" · \(need)").foregroundColor(Theme.muted)).font(.system(size: 13))
-                Text(why).font(.system(size: 12)).foregroundStyle(Theme.muted)
-            }
-            Spacer()
-            if primary {
-                Button(action, action: perform).buttonStyle(PrimaryButtonStyle(height: 30))
-            } else {
-                Button(action, action: perform).buttonStyle(SecondaryButtonStyle(height: 30))
-            }
-        }
-        .padding(16)
     }
 }
 
@@ -283,90 +300,85 @@ struct TrackingTab: View {
     @State private var confirmSample = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Idle threshold").font(.system(size: 13, weight: .semibold))
-                        Text("Never fires during calls or while video keeps the display awake.")
-                            .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    Picker("", selection: Binding(
-                        get: { [5, 15, 30].min(by: { abs($0 - s.idleThresholdMinutes) < abs($1 - s.idleThresholdMinutes) }) ?? 5 },
-                        set: { s.idleThresholdMinutes = $0; save() }
-                    )) {
-                        Text("5 min").tag(5)
-                        Text("15 min").tag(15)
-                        Text("30 min").tag(30)
-                    }
-                    .labelsHidden().fixedSize()
+        SettingsForm {
+            Section {
+                Picker(selection: Binding(
+                    get: { [5, 15, 30].min(by: { abs($0 - s.idleThresholdMinutes) < abs($1 - s.idleThresholdMinutes) }) ?? 5 },
+                    set: { s.idleThresholdMinutes = $0; save() }
+                )) {
+                    Text("5 minutes").tag(5)
+                    Text("15 minutes").tag(15)
+                    Text("30 minutes").tag(30)
+                } label: {
+                    Text("Mark me idle after")
+                    Text("Never during calls or while video keeps the display awake.")
                 }
-                .padding(16)
-                row("Detect calls and meetings", "While Zoom, Teams, FaceTime, Slack or a browser meeting is on, you aren’t marked idle.",
-                    $s.detectCalls)
-                row("Treat unconfirmed browser windows as private", "Fail-closed: if Tokie cannot confirm a window is normal, it records only “Private”.",
-                    $s.failClosedPrivateWindows)
-                row("Read Firefox address bar", "Uses Accessibility and may slow Firefox slightly. Off by default.", $s.readFirefoxAddressBar)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Keep raw app activity").font(.system(size: 13, weight: .semibold))
-                        Text("Older activity is deleted, and titles and URLs only it used are removed from disk.")
-                            .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    Picker("", selection: Binding(get: { s.retentionDays ?? 0 }, set: { s.retentionDays = $0 == 0 ? nil : $0; save() })) {
-                        Text("Forever").tag(0)
-                        Text("1 year").tag(365)
-                        Text("90 days").tag(90)
-                        Text("30 days").tag(30)
-                    }
-                    .labelsHidden().fixedSize()
+                Toggle(isOn: setting(\.detectCalls)) {
+                    Text("Detect calls and meetings")
+                    Text("While Zoom, Teams, FaceTime, Slack or a browser meeting is on, you aren’t marked idle.")
                 }
-                .padding(16)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+            } header: {
+                Text("Activity")
             }
-            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
-            .onAppear { if !loaded { s = app.settings; loaded = true } }
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Data").font(.system(size: 14, weight: .bold))
-                Text("Database: \(TokiePaths.databaseURL.path)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                    .textSelection(.enabled)
-                HStack(spacing: 8) {
-                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([TokiePaths.databaseURL]) }
-                        .buttonStyle(SmallBorderedButtonStyle())
-                    Button("Clean up unused titles now") { app.helperCall("dictionary_gc") }
-                        .buttonStyle(SmallBorderedButtonStyle())
-                    Button("Load sample week…") { confirmSample = true }
-                        .buttonStyle(SmallBorderedButtonStyle())
+            Section {
+                Toggle(isOn: setting(\.failClosedPrivateWindows)) {
+                    Text("Treat unconfirmed browser windows as private")
+                    Text("If Tokie can’t confirm a window is a normal one, it records only “Private”.")
                 }
-            }
-            .sectionCard()
-            .confirmationDialog("Load the sample week?", isPresented: $confirmSample) {
-                Button("Load sample data") {
-                    app.write { try SampleData.seedDemoWeek($0) }
-                    app.reviewDay = Calendar.current.startOfDay(for: Date())
+                Toggle(isOn: setting(\.readFirefoxAddressBar)) {
+                    Text("Read the Firefox address bar")
+                    Text("Uses Accessibility and may slow Firefox slightly.")
                 }
-            } message: {
-                Text("Adds a full workday of activity for today and lighter activity for the previous six days. Your own data is kept.")
+            } header: {
+                Text("Privacy")
             }
+
+            Section {
+                Picker(selection: Binding(get: { s.retentionDays ?? 0 }, set: { s.retentionDays = $0 == 0 ? nil : $0; save() })) {
+                    Text("Forever").tag(0)
+                    Text("1 year").tag(365)
+                    Text("90 days").tag(90)
+                    Text("30 days").tag(30)
+                } label: {
+                    Text("Keep activity")
+                    Text("Older activity is deleted, along with titles and addresses only it used.")
+                }
+                LabeledContent {
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([TokiePaths.databaseURL]) }
+                } label: {
+                    Text("Database")
+                    Text(TokiePaths.databaseURL.path(percentEncoded: false))
+                        .textSelection(.enabled)
+                        .truncationMode(.middle)
+                }
+                LabeledContent {
+                    HStack {
+                        Button("Clean Up Now") { app.helperCall("dictionary_gc") }
+                        Button("Load Sample Week…") { confirmSample = true }
+                    }
+                } label: {
+                    Text("Maintenance")
+                    Text("Remove unused titles from disk, or add a sample week to explore Tokie.")
+                }
+            } header: {
+                Text("Data")
+            }
+        }
+        .toggleStyle(.switch)
+        .onAppear { if !loaded { s = app.settings; loaded = true } }
+        .confirmationDialog("Load the sample week?", isPresented: $confirmSample) {
+            Button("Load Sample Data") {
+                app.write { try SampleData.seedDemoWeek($0) }
+                app.showCurrentWeek()
+            }
+        } message: {
+            Text("Adds a full workday of activity for today and lighter activity for the previous six days. Your own data is kept.")
         }
     }
 
-    private func row(_ title: String, _ desc: String, _ binding: Binding<Bool>, disabled: Bool = false) -> some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(desc).font(.system(size: 12)).foregroundStyle(Theme.muted)
-            }
-            Spacer()
-            PillSwitch(isOn: Binding(get: { binding.wrappedValue }, set: { binding.wrappedValue = $0; save() }), disabled: disabled)
-        }
-        .padding(16)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
-        .opacity(disabled ? 0.7 : 1)
+    private func setting(_ keyPath: WritableKeyPath<TokieSettings, Bool>) -> Binding<Bool> {
+        Binding(get: { s[keyPath: keyPath] }, set: { s[keyPath: keyPath] = $0; save() })
     }
 
     private func save() { app.saveSettings(s) }
@@ -382,27 +394,35 @@ struct CLITab: View {
     private var bundledCLI: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tokie") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Command-line tool").font(.system(size: 14, weight: .bold))
-            if let linkTarget {
-                (Text("Installed at ") + Text("~/.local/bin/tokie").font(.system(size: 12, design: .monospaced)))
-                    .font(.system(size: 12))
-                Text("→ \(linkTarget)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                    .lineLimit(2).truncationMode(.middle)
-            } else {
-                Text("Not installed. The link points at the copy inside Tokie.app, so it updates with the app.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+        SettingsForm {
+            Section {
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        StatusLabel(text: linkTarget == nil ? "Not installed" : "Installed",
+                                    color: linkTarget == nil ? Theme.gray : Theme.green)
+                        Button(linkTarget == nil ? "Install" : "Reinstall", action: install)
+                    }
+                } label: {
+                    Text("tokie")
+                    Text(linkTarget == nil
+                         ? "Links ~/.local/bin/tokie to the copy inside Tokie.app, so it updates with the app."
+                         : "~/.local/bin/tokie → \(linkTarget ?? "")")
+                        .truncationMode(.middle)
+                }
+            } header: {
+                Text("Command-Line Tool")
+            } footer: {
+                if let message { Text(message).foregroundStyle(.secondary) }
             }
-            CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week",
-                      copyable: true, scrolls: false)
-            HStack {
-                Button(linkTarget == nil ? "Install CLI link" : "Reinstall CLI link", action: install)
-                    .buttonStyle(SecondaryButtonStyle(height: 30))
-                if let message { Text(message).font(.system(size: 11)).foregroundStyle(Theme.muted) }
+
+            Section {
+                CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week",
+                          copyable: true, scrolls: false)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            } header: {
+                Text("Examples")
             }
         }
-        .sectionCard(padding: 18)
-        .frame(maxWidth: 560, alignment: .leading)
         .onAppear(perform: refresh)
     }
 
@@ -416,7 +436,7 @@ struct CLITab: View {
             try? FileManager.default.removeItem(at: linkURL)
             try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: bundledCLI)
             message = (ProcessInfo.processInfo.environment["PATH"] ?? "").contains("/.local/bin")
-                ? "Linked." : "Linked. Add ~/.local/bin to your PATH."
+                ? "Installed." : "Installed. Add ~/.local/bin to your PATH to run it from any terminal."
         } catch {
             message = error.localizedDescription
         }

@@ -3,7 +3,7 @@ import TokieCore
 
 struct ReviewView: View {
     @EnvironmentObject var app: AppModel
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @StateObject private var vm = ReviewModel()
 
     private struct LoadKey: Hashable { var day: Date; var version: Int }
@@ -39,12 +39,12 @@ struct ReviewView: View {
     private var header: some View {
         HStack(spacing: 12) {
             HStack(spacing: 4) {
-                IconButton(systemName: "chevron.left", label: "Previous week (⌘[)") { shiftWeek(-1) }
+                IconButton(systemName: "chevron.left", label: "Previous week", help: "Previous week (⌘[)") { shiftWeek(-1) }
                 Button("This week") { app.showCurrentWeek() }
                     .buttonStyle(SmallBorderedButtonStyle())
                     .disabled(app.isShowingCurrentWeek)
                     .help("Jump to this week (⌘T)")
-                IconButton(systemName: "chevron.right", label: "Next week (⌘])") { shiftWeek(1) }
+                IconButton(systemName: "chevron.right", label: "Next week", help: "Next week (⌘])") { shiftWeek(1) }
                     .disabled(app.isShowingCurrentWeek)
             }
             Text(vm.range.map(DateText.range) ?? DateText.long(app.reviewDay))
@@ -54,8 +54,7 @@ struct ReviewView: View {
             Spacer(minLength: 8)
             if let key = app.focus { focusChip(key) }
             TrackingStatusPill()
-            IconButton(systemName: "gearshape", label: "Settings") { openWindow(id: "settings") }
-                .help("Settings (⌘,)")
+            IconButton(systemName: "gearshape", label: "Settings", help: "Settings (⌘,)") { openSettings() }
         }
         .padding(.leading, 94)
         .padding(.trailing, 12)

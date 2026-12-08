@@ -73,36 +73,6 @@ extension NSColor {
 
 // MARK: - Shared controls
 
-/// Pill segmented control from the prototype (gray track, white selected segment).
-struct SegmentedPicker<T: Hashable>: View {
-    let options: [T]
-    @Binding var selection: T
-    let label: (T) -> String
-    var mono = false
-    var height: CGFloat = 26
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.self) { o in
-                let on = o == selection
-                Button { selection = o } label: {
-                    Text(label(o))
-                        .font(mono ? .system(size: 12, design: .monospaced) : .system(size: 12, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? Theme.ink : Theme.muted)
-                        .padding(.horizontal, 10)
-                        .frame(height: height)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.segmentOn : .clear)
-                            .shadow(color: .black.opacity(on ? 0.12 : 0), radius: 1, y: 1))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.segmentBg))
-    }
-}
-
 struct PrimaryButtonStyle: ButtonStyle {
     var height: CGFloat = 34
     func makeBody(configuration: Configuration) -> some View {

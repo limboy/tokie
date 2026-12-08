@@ -15,6 +15,15 @@ final class AppModel: ObservableObject {
     enum SettingsTab: String, CaseIterable, Identifiable {
         case permissions = "Permissions", tracking = "Tracking", reports = "Reports", cli = "CLI"
         var id: String { rawValue }
+
+        var systemImage: String {
+            switch self {
+            case .permissions: "hand.raised"
+            case .tracking: "clock"
+            case .reports: "chart.bar.xaxis"
+            case .cli: "terminal"
+            }
+        }
     }
 
     @Published var settingsTab: SettingsTab = .permissions

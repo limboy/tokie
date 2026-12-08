@@ -28,38 +28,24 @@ struct TokieApp: App {
                     .keyboardShortcut("t", modifiers: .command)
                     .disabled(model.isShowingCurrentWeek)
             }
-            CommandGroup(replacing: .appSettings) {
-                OpenSettingsMenuButton()
-            }
         }
 
-        Window("Settings", id: "settings") {
+        // The standard macOS settings window: toolbar tabs, app menu "Settings…" (⌘,), sized per tab.
+        Settings {
             SettingsWindowRoot()
                 .environmentObject(model)
-                .frame(minWidth: 820, minHeight: 560)
-                .background(Theme.canvas)
-                .foregroundStyle(Theme.ink)
         }
-        .defaultSize(width: 1000, height: 680)
-    }
-}
-
-private struct OpenSettingsMenuButton: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Button("Settings…") { openWindow(id: "settings") }
-            .keyboardShortcut(",", modifiers: .command)
+        .windowResizability(.contentSize)
     }
 }
 
 private struct SettingsWindowRoot: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         SettingsView()
-            .onOpenURL { url in model.handle(url: url) { openWindow(id: "settings") } }
+            .onOpenURL { url in model.handle(url: url) { openSettings() } }
             .alert(item: $model.alert) { a in
                 Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
             }
@@ -82,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
@@ -107,7 +93,7 @@ struct RootView: View {
                     }
             }
         }
-        .onOpenURL { url in model.handle(url: url) { openWindow(id: "settings") } }
+        .onOpenURL { url in model.handle(url: url) { openSettings() } }
     }
 }
 

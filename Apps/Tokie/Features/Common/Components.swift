@@ -27,6 +27,8 @@ struct PillSwitch: View {
 struct IconButton: View {
     let systemName: String
     let label: String
+    /// Tooltip, e.g. with the keyboard shortcut; defaults to the label.
+    var help: String?
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -35,7 +37,7 @@ struct IconButton: View {
         }
         .buttonStyle(SmallBorderedButtonStyle(horizontalPadding: 0))
         .accessibilityLabel(label)
-        .help(label)
+        .help(help ?? label)
     }
 }
 
