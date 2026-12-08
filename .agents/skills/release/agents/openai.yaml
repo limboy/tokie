@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release Tokie"
+  short_description: "Cut and publish a signed, notarized Tokie release"
+  default_prompt: "Use $release to cut and publish the next Tokie release."
