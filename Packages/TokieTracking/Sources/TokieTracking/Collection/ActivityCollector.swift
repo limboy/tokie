@@ -1,17 +1,9 @@
 import AppKit
 import TokieCore
 
-/// Events the collector reports to the helper's UI (always delivered on the main queue).
-public protocol ActivityCollectorDelegate: AnyObject {
-    func collectorIdleReturned(start: Date, end: Date)
-    func collectorCallEnded(_ call: CallDetector.Call)
-}
-
 /// The helper's sampling loop (§5.1): system events + 1 Hz fallback tick on a private serial queue,
 /// three-layer extraction, idle and call state machines, and recorder flushes.
 public final class ActivityCollector: @unchecked Sendable {
-    public weak var delegate: ActivityCollectorDelegate?
-
     public let store: TokieStore
     let recorder: ActivityRecorder
     let queue = DispatchQueue(label: "com.tokie.helper.tracking", qos: .utility)
@@ -57,19 +49,24 @@ public final class ActivityCollector: @unchecked Sendable {
         let ws = NSWorkspace.shared.notificationCenter
         let dn = DistributedNotificationCenter.default()
         observers.append(ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.tick() }
+            guard let self else { return }
+            self.queue.async { [weak self] in self?.tick() }
         })
         observers.append(ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.queue.sync { self?.suspend(asleep: true) }
+            guard let self else { return }
+            self.queue.sync { self.suspend(asleep: true) }
         })
         observers.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.resumeAfterWake() }
+            guard let self else { return }
+            self.queue.async { [weak self] in self?.resumeAfterWake() }
         })
         observers.append(dn.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.screenLocked = true; try? self?.recorder.close() }
+            guard let self else { return }
+            self.queue.async { [weak self] in self?.screenLocked = true; try? self?.recorder.close() }
         })
         observers.append(dn.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.screenLocked = false }
+            guard let self else { return }
+            self.queue.async { [weak self] in self?.screenLocked = false }
         })
 
         let t = DispatchSource.makeTimerSource(queue: queue)
@@ -164,23 +161,17 @@ public final class ActivityCollector: @unchecked Sendable {
 
         let front = NSWorkspace.shared.frontmostApplication
 
-        // Calls (every 2 s).
+        // Calls (every 2 s): while one is on, you aren't marked idle.
         if settings.detectCalls, now.timeIntervalSince(lastCallTick) >= 2 {
             lastCallTick = now
-            if let ended = calls.tick(now: now), ended.end.timeIntervalSince(ended.start) >= 60 {
-                DispatchQueue.main.async { self.delegate?.collectorCallEnded(ended) }
-            }
+            _ = calls.tick(now: now)
         }
 
         // Idle.
         switch idle.tick(now: now, suppressed: calls.inCall, frontPid: front?.processIdentifier) {
         case let .becameIdle(since):
             try recorder.truncate(at: since)
-        case let .returned(period):
-            if period.end.timeIntervalSince(period.start) >= idle.thresholdSeconds, !calls.inCall {
-                DispatchQueue.main.async { self.delegate?.collectorIdleReturned(start: period.start, end: period.end) }
-            }
-        case .none:
+        case .returned, .none:
             break
         }
 

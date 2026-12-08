@@ -1,20 +1,8 @@
 import SwiftUI
 import TokieCore
-import UniformTypeIdentifiers
-
-/// Payload for dragging activity segments from the timeline onto a project.
-enum ActivityDrag {
-    static let prefix = "tokie-activities:"
-    static func encode(_ ids: [Int64]) -> String { prefix + ids.map(String.init).joined(separator: ",") }
-    static func decode(_ s: String) -> [Int64]? {
-        guard s.hasPrefix(prefix) else { return nil }
-        return s.dropFirst(prefix.count).split(separator: ",").compactMap { Int64($0) }
-    }
-}
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
-    @State private var dropTarget: Int64?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -45,12 +33,10 @@ struct SidebarView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                SectionLabel("Projects · today").padding(.horizontal, 10).padding(.bottom, 6)
+                SectionLabel("Today").padding(.horizontal, 10).padding(.bottom, 6)
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(rows, id: \.id) { row in
-                            projectRow(row)
-                        }
+                        ForEach(rows) { usageRow($0) }
                         if rows.isEmpty {
                             Text("Nothing tracked yet today.")
                                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
@@ -73,41 +59,26 @@ struct SidebarView: View {
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
     }
 
-    private struct Row { var id: Int64?; var name: String; var color: String; var seconds: Double; var depth: Int }
-
-    /// Projects with time today, with subtree totals; children indented under parents.
-    private var rows: [Row] {
-        let byProject = model.todayByProject
-        func total(_ id: Int64) -> Double { model.tree.subtree(id).reduce(0) { $0 + (byProject[$1] ?? 0) } }
-        var out: [Row] = []
-        for (p, depth) in model.tree.flattened(includeArchived: true) where depth <= 1 {
-            guard let id = p.id else { continue }
-            let t = total(id)
-            if t >= 60 { out.append(Row(id: id, name: p.title, color: p.colorHex, seconds: t, depth: depth)) }
-        }
-        if let u = byProject[nil], u >= 60 { out.append(Row(id: nil, name: "Uncategorized", color: "#ADB5BD", seconds: u, depth: 0)) }
-        return out
+    /// Apps and sites with at least a minute today, longest first.
+    private var rows: [UsageStat] {
+        Array((model.today?.items ?? []).filter { $0.seconds >= 60 }.prefix(12))
     }
 
-    @ViewBuilder private func projectRow(_ row: Row) -> some View {
-        HStack(spacing: 10) {
-            ProjectDot(hex: row.color)
-            Text(row.name).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 4)
-            Text(DurationFormat.padded(row.seconds)).font(Theme.mono).foregroundStyle(Theme.muted)
+    private func usageRow(_ stat: UsageStat) -> some View {
+        let on = model.focus == stat.key && model.screen == .review
+        return Button { model.toggleFocus(stat.key) } label: {
+            HStack(spacing: 10) {
+                UsageLabel(key: stat.key, weight: on ? .semibold : .regular)
+                Spacer(minLength: 4)
+                Text(DurationFormat.padded(stat.seconds)).font(Theme.mono).foregroundStyle(Theme.muted)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.selectedRow : .clear))
+            .contentShape(Rectangle())
         }
-        .padding(.leading, 10 + CGFloat(row.depth) * 20)
-        .padding(.trailing, 10)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 7).fill(dropTarget == row.id && row.id != nil ? Theme.accentBg : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(dropTarget == row.id && row.id != nil ? Theme.accent : .clear))
-        .dropDestination(for: String.self) { items, _ in
-            guard let pid = row.id, let ids = items.compactMap(ActivityDrag.decode).first, !ids.isEmpty else { return false }
-            model.write { try $0.assign(activityIds: ids, to: pid) }
-            return true
-        } isTargeted: { on in
-            dropTarget = on ? row.id : (dropTarget == row.id ? nil : dropTarget)
-        }
+        .buttonStyle(.plain)
+        .help(on ? "Show all activity" : "Show only \(stat.key.label) on today’s timeline")
     }
 }
 

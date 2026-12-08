@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import TokieCore
 
-/// Four tracks for one day: Calendar · Mac activity · Suggested · Time entries.
+/// Two tracks for one day: Calendar · Mac activity. With a sidebar focus, only that app's or site's
+/// activity keeps its color and label.
 struct DayTimeline: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
@@ -12,19 +13,22 @@ struct DayTimeline: View {
     static let gutter: CGFloat = 64
     static let topPad: CGFloat = 10
 
-    private struct EdgeDrag: Equatable { var id: Int64; var top: Bool; var delta: Double }
-    @State private var edgeDrag: EdgeDrag?
+    /// Calendar gets a third of the room, Mac activity the rest.
+    static func columns(width: CGFloat) -> (calendar: CGFloat, activity: CGFloat) {
+        let room = max(240, width - gutter)
+        let cal = max(120, (room * 0.32).rounded())
+        return (cal, room - cal)
+    }
 
     private var ppm: CGFloat { vm.zoom.ppm }
     private var lo: Int { vm.hourRange.lowerBound }
     private var hi: Int { vm.hourRange.upperBound }
     private var visibleStart: Double { day.start.unix + Double(lo) * 3600 }
     private var visibleEnd: Double { day.start.unix + Double(hi) * 3600 }
-    private var colW: CGFloat { max(60, (width - Self.gutter) / 4) }
+    private var cols: (calendar: CGFloat, activity: CGFloat) { Self.columns(width: width) }
     private var gridH: CGFloat { CGFloat(hi - lo) * 60 * ppm }
 
     private func y(_ t: Double) -> CGFloat { CGFloat((t - visibleStart) / 60) * ppm + Self.topPad }
-    private func colX(_ i: Int) -> CGFloat { Self.gutter + CGFloat(i) * colW }
 
     private func place(_ s: Double, _ e: Double) -> (y: CGFloat, h: CGFloat)? {
         let s2 = max(s, visibleStart), e2 = min(e, visibleEnd)
@@ -34,6 +38,7 @@ struct DayTimeline: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            Color.clear.contentShape(Rectangle()).onTapGesture { vm.selection = nil }
             hourLines
             ForEach(vm.events.filter { $0.endAt > day.start.unix && $0.startAt < day.end.unix }) { ev in
                 if let p = place(ev.startAt, ev.endAt) { eventBlock(ev, p) }
@@ -41,16 +46,9 @@ struct DayTimeline: View {
             ForEach(vm.segments.filter { $0.endAt > day.start.unix && $0.startAt < day.end.unix }) { seg in
                 if let p = place(seg.startAt, seg.endAt) { activityBlock(seg, p) }
             }
-            ForEach(vm.suggestions.filter { $0.endAt > day.start.unix && $0.startAt < day.end.unix }) { b in
-                if let p = place(b.startAt, b.endAt) { suggestionBlock(b, p) }
-            }
-            ForEach(vm.entries.filter { $0.effectiveEnd(now: vm.now.unix) > day.start.unix && $0.startAt < day.end.unix }) { e in
-                entryBlock(e)
-            }
             nowLine
         }
         .frame(width: width, height: gridH + Self.topPad + 20, alignment: .topLeading)
-        .coordinateSpace(name: "day")
     }
 
     // MARK: Grid
@@ -72,7 +70,7 @@ struct DayTimeline: View {
         let d = Calendar.current.date(bySettingHour: h % 24, minute: 0, second: 0, of: day.start) ?? day.start
         let f = DateFormatter()
         f.setLocalizedDateFormatFromTemplate("j")
-        return h == 24 ? f.string(from: d) : f.string(from: d)
+        return f.string(from: d)
     }
 
     @ViewBuilder private var nowLine: some View {
@@ -87,8 +85,6 @@ struct DayTimeline: View {
             .allowsHitTesting(false)
         }
     }
-
-    private func snap(_ t: Double) -> Double { (t / vm.zoom.snap).rounded() * vm.zoom.snap }
 
     // MARK: Blocks
 
@@ -109,131 +105,41 @@ struct DayTimeline: View {
         }
         .foregroundStyle(Theme.inkColor(ev.colorHex))
         .padding(.horizontal, 7).padding(.vertical, 4)
-        .frame(width: colW - 12, height: p.h, alignment: .topLeading)
+        .frame(width: cols.calendar - 12, height: p.h, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 6).fill(c.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(c.opacity(0.33)))
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(selectionOutline(isSelected(.event(ev.id)), radius: 6))
         .contentShape(Rectangle())
         .onTapGesture { vm.selection = .event(ev.id) }
-        .offset(x: colX(0) + 6, y: p.y)
+        .offset(x: Self.gutter + 6, y: p.y)
     }
 
     private func activityBlock(_ seg: ActivitySegment, _ p: (y: CGFloat, h: CGFloat)) -> some View {
-        let hex = seg.isPrivate ? "#ADB5BD" : app.projectColor(seg.projectId)
+        let dimmed = app.focus.map { $0 != seg.key } ?? false
+        let hex = seg.isPrivate ? "#ADB5BD" : seg.key.colorHex
         let c = Color(hex: hex)
+        let detail = seg.isPrivate ? PrivacyConstants.privateTitle : (seg.title ?? seg.domain ?? "")
         return ZStack(alignment: .topLeading) {
-            if seg.isPrivate {
+            if seg.isPrivate && !dimmed {
                 StripeFill().clipShape(RoundedRectangle(cornerRadius: 3))
             } else {
-                RoundedRectangle(cornerRadius: 3).fill(c.opacity(0.18))
+                RoundedRectangle(cornerRadius: 3).fill(dimmed ? Theme.track : c.opacity(0.18))
             }
-            if p.h >= 18 {
-                (Text(seg.appName).fontWeight(.semibold) + Text(" · " + (seg.title ?? seg.domain ?? "")))
+            if p.h >= 18 && !dimmed {
+                (Text(seg.key.isSite ? seg.key.label : seg.appName).fontWeight(.semibold) + Text(detail.isEmpty ? "" : " · " + detail))
                     .font(.system(size: 11)).lineLimit(1)
                     .foregroundStyle(Theme.inkColor(hex))
                     .padding(.horizontal, 7).padding(.top, 3)
             }
-            if seg.isLocked {
-                Image(systemName: "lock.fill").font(.system(size: 7)).foregroundStyle(Theme.inkColor(hex).opacity(0.7))
-                    .frame(maxWidth: .infinity, alignment: .topTrailing).padding(4)
-            }
         }
-        .frame(width: colW - 12, height: p.h, alignment: .topLeading)
-        .overlay(RoundedRectangle(cornerRadius: 3).stroke(c.opacity(0.4)))
+        .frame(width: cols.activity - 12, height: p.h, alignment: .topLeading)
+        .overlay(RoundedRectangle(cornerRadius: 3).stroke(dimmed ? .clear : c.opacity(0.4)))
         .overlay(selectionOutline(isSelected(.activity(seg.id)), radius: 3))
         .contentShape(Rectangle())
         .onTapGesture { vm.selection = .activity(seg.id) }
-        .draggable(ActivityDrag.encode(seg.activityIds)) {
-            Text("\(seg.appName) · \(DurationFormat.compact(seg.duration))")
-                .font(.system(size: 11, weight: .semibold)).padding(6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(c.opacity(0.3)))
-        }
-        .help("\(seg.appName) · \(seg.title ?? "") · \(TimeFormat.clock(Date(unix: seg.startAt)))–\(TimeFormat.clock(Date(unix: seg.endAt)))")
-        .offset(x: colX(1) + 6, y: p.y)
-    }
-
-    private func suggestionBlock(_ b: SuggestedBlock, _ p: (y: CGFloat, h: CGFloat)) -> some View {
-        let pid = vm.projectId(for: b)
-        let hex = app.projectColor(pid)
-        let c = Color(hex: hex)
-        let ai = vm.showAITitles && vm.summaries[b.id] != nil
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 4) {
-                if ai { Image(systemName: "sparkle").font(.system(size: 9)).padding(.top, 2) }
-                Text(vm.title(for: b)).font(.system(size: 11, weight: .semibold)).lineLimit(p.h >= 60 ? 3 : 1)
-            }
-            if p.h >= 40 {
-                Text(b.dominantProjectId == nil
-                     ? "\(DurationFormat.compact(b.duration)) · uncategorized"
-                     : "\(DurationFormat.compact(b.duration)) · \(Int((b.confidence * 100).rounded()))% match")
-                    .font(.system(size: 11)).lineLimit(1)
-            }
-        }
-        .foregroundStyle(Theme.inkColor(hex))
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .frame(width: colW - 12, height: p.h, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(c.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(c, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(selectionOutline(isSelected(.suggested(b.id)), radius: 8))
-        .contentShape(Rectangle())
-        .onTapGesture { vm.selection = .suggested(b.id) }
-        .offset(x: colX(2) + 6, y: p.y)
-    }
-
-    @ViewBuilder private func entryBlock(_ e: TaskEntry) -> some View {
-        let id = e.id ?? 0
-        let drag = edgeDrag?.id == id ? edgeDrag : nil
-        let start = e.startAt + (drag?.top == true ? drag!.delta : 0)
-        let end = e.effectiveEnd(now: vm.now.unix) + (drag?.top == false ? drag!.delta : 0)
-        if let p = place(start, end) {
-            let hex = app.projectColor(e.projectId)
-            let c = Color(hex: hex)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(e.title).font(.system(size: 11, weight: .semibold)).lineLimit(p.h >= 60 ? 2 : 1)
-                if p.h >= 40 {
-                    Text("\(TimeFormat.clock(Date(unix: start))) – \(TimeFormat.clock(Date(unix: end))) · \(DurationFormat.compact(end - start))")
-                        .font(.system(size: 11)).lineLimit(1)
-                }
-            }
-            .foregroundStyle(Theme.inkColor(hex))
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .frame(width: colW - 12, height: p.h, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(c.opacity(0.24)))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(c))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(selectionOutline(isSelected(.entry(id)), radius: 8))
-            .contentShape(Rectangle())
-            .onTapGesture { vm.selection = .entry(id) }
-            .overlay(alignment: .top) { edgeHandle(e, top: true) }
-            .overlay(alignment: .bottom) { edgeHandle(e, top: false) }
-            .offset(x: colX(3) + 6, y: p.y)
-        }
-    }
-
-    private func edgeHandle(_ e: TaskEntry, top: Bool) -> some View {
-        Color.clear
-            .frame(height: 7)
-            .contentShape(Rectangle())
-            .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .named("day"))
-                    .onChanged { v in
-                        edgeDrag = EdgeDrag(id: e.id ?? 0, top: top, delta: Double(v.translation.height / ppm) * 60)
-                    }
-                    .onEnded { _ in
-                        guard let d = edgeDrag else { return }
-                        var updated = e
-                        if top {
-                            updated.startAt = min(snap(e.startAt + d.delta), e.endAt - 60)
-                        } else {
-                            updated.endAt = max(snap(e.endAt + d.delta), e.startAt + 60)
-                        }
-                        edgeDrag = nil
-                        vm.saveEntry(updated)
-                    }
-            )
+        .help("\(seg.appName) · \(detail) · \(TimeFormat.clock(Date(unix: seg.startAt)))–\(TimeFormat.clock(Date(unix: seg.endAt)))")
+        .offset(x: Self.gutter + cols.calendar + 6, y: p.y)
     }
 }
 

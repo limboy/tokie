@@ -21,7 +21,7 @@ struct CLI {
         for a in args.dropFirst() {
             if skip { skip = false; continue }
             if a.hasPrefix("-") {
-                if !a.contains("="), !["--today", "--week", "--activities", "--strip-titles", "--json", "--yes", "--no-group"].contains(a) { skip = true }
+                if !a.contains("="), !["--today", "--week", "--activities", "--strip-titles", "--json", "--yes"].contains(a) { skip = true }
                 continue
             }
             out.append(a)
@@ -61,10 +61,9 @@ let usage = """
 usage: tokie <command> [options]
 
   status                         Tracking state, current activity and today's totals
-  summary [--today|--week|--date YYYY-MM-DD|--from D --to D|--days N]
-                                 Totals, productivity score and time per project
-  export --format csv|json|markdown [range options] [--activities] [--strip-titles] [--no-group] [-o FILE]
-  projects                       List the project tree
+  summary [--today|--week|--date YYYY-MM-DD|--from D --to D|--days N] [--json]
+                                 Time tracked, by app and by website
+  export --format csv|json|markdown [range options] [--activities] [--strip-titles] [-o FILE]
   pause [MINUTES] | resume       Pause or resume automatic tracking (needs TokieHelper)
   mcp                            Run the local MCP server over stdio
   install-cli                    Link this binary to ~/.local/bin/tokie
@@ -89,56 +88,51 @@ case "status":
     } else {
         print("TokieHelper is not running")
     }
-    if let r = try? ReportQueryService(store: store).report(DayRange.day(containing: Date())) {
-        print("\(DurationFormat.compact(r.totalSeconds)) tracked · \(DurationFormat.compact(r.loggedSeconds)) logged · score \(r.productivityScore.map(String.init) ?? "–")")
+    if let r = try? store.usage(DayRange.day(containing: Date())) {
+        let top = r.items.prefix(3).map { "\($0.key.label) \(DurationFormat.compact($0.seconds))" }
+        print("\(DurationFormat.compact(r.trackedSeconds)) tracked today" + (top.isEmpty ? "" : " · " + top.joined(separator: ", ")))
     }
 
 case "summary":
     let store = openStore(writable: false)
     let range = cli.range()
-    guard let r = try? ReportQueryService(store: store).report(range), let tree = try? store.projectTree() else { fail("query failed") }
+    guard let r = try? store.usage(range) else { fail("query failed") }
     if cli.flag("json") {
+        func rows(_ stats: [UsageStat]) -> [[String: Any]] { stats.map { ["name": $0.key.label, "minutes": Int(($0.seconds / 60).rounded())] } }
         let obj: [String: Any] = [
             "from": TimeFormat.isoDay(range.start), "to": TimeFormat.isoDay(range.end.addingTimeInterval(-1)),
-            "tracked_min": Int(r.trackedSeconds / 60), "logged_min": Int(r.loggedSeconds / 60), "total_min": Int(r.totalSeconds / 60),
-            "productivity_score": r.productivityScore as Any, "billable_amount": (r.billableAmount * 100).rounded() / 100,
-            "projects": r.byProject.sorted { $0.value > $1.value }.map { ["project": tree.path($0.key), "minutes": Int($0.value / 60)] },
+            "tracked_min": Int((r.trackedSeconds / 60).rounded()), "apps": rows(r.apps), "sites": rows(r.sites),
         ]
         let data = try! JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
         print(String(decoding: data, as: UTF8.self))
     } else {
-        print("\(DurationFormat.compact(r.totalSeconds)) tracked · \(DurationFormat.compact(r.loggedSeconds)) logged · score \(r.productivityScore.map(String.init) ?? "–")")
-        for (pid, secs) in r.byProject.sorted(by: { $0.value > $1.value }) {
-            print("  " + DurationFormat.padded(secs).padding(toLength: 9, withPad: " ", startingAt: 0) + tree.displayName(pid))
+        print("\(DurationFormat.compact(r.trackedSeconds)) tracked · \(TimeFormat.isoDay(range.start)) to \(TimeFormat.isoDay(range.end.addingTimeInterval(-1)))")
+        func section(_ title: String, _ stats: [UsageStat]) {
+            guard !stats.isEmpty else { return }
+            print("\n\(title)")
+            for s in stats.prefix(15) {
+                print("  " + DurationFormat.padded(s.seconds).padding(toLength: 9, withPad: " ", startingAt: 0) + s.key.label)
+            }
         }
+        section("Apps", r.apps)
+        section("Websites", r.sites)
     }
 
 case "export":
     let store = openStore(writable: false)
     guard let fmtName = cli.option("format", short: "f")?.lowercased(),
           let format = ExportFormat(rawValue: fmtName == "md" ? "markdown" : fmtName) else { fail("--format csv|json|markdown is required") }
-    guard format.isAvailable else { fail("\(format.label) export arrives in a later release; use csv, json or markdown.") }
     let range = cli.range()
     var opts = ExportOptions()
     opts.includeActivities = cli.flag("activities")
     opts.stripTitles = cli.flag("strip-titles")
-    opts.groupByProject = !cli.flag("no-group")
-    guard let tree = try? store.projectTree(), let entries = try? store.entries(from: range.start, to: range.end),
-          let acts = try? store.activities(from: range.start, to: range.end) else { fail("query failed") }
-    let text = Exporter(tree: tree).export(format: format, range: range, entries: entries, activities: acts, options: opts)
+    guard let acts = try? store.activities(from: range.start, to: range.end) else { fail("query failed") }
+    let report = UsageReport.compute(range: range, activities: acts)
+    let text = Exporter.export(format: format, report: report, activities: acts, options: opts)
     if let out = cli.option("output", short: "o") {
         do { try text.write(toFile: (out as NSString).expandingTildeInPath, atomically: true, encoding: .utf8) } catch { fail(error.localizedDescription) }
     } else {
         print(text, terminator: "")
-    }
-
-case "projects":
-    let store = openStore(writable: false)
-    guard let tree = try? store.projectTree() else { fail("query failed") }
-    for (p, depth) in tree.flattened() {
-        let extras = [p.isBillable ? "billable" + (p.hourlyRate.map { " $\(Int($0))/h" } ?? "") : nil,
-                      p.isArchived ? "archived" : nil, "rating \(String(format: "%.2f", p.productivityScore))"].compactMap { $0 }
-        print(String(repeating: "  ", count: depth) + "\(p.title)  [\(extras.joined(separator: ", "))]  id=\(p.id ?? 0)")
     }
 
 case "pause", "resume":
@@ -150,7 +144,7 @@ case "pause", "resume":
     } catch { fail(error.localizedDescription) }
 
 case "mcp":
-    MCPServer(store: openStore(writable: true)).run()
+    MCPServer(store: openStore(writable: false)).run()
 
 case "install-cli":
     let target = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".local/bin/tokie")

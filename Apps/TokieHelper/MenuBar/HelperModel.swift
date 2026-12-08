@@ -14,10 +14,7 @@ final class HelperModel: ObservableObject {
     @Published var pausedUntil: Date?
     @Published var currentApp: String?
     @Published var currentTitle: String?
-    @Published var currentProjectId: Int64?
-    @Published var tree = ProjectTree([])
-    @Published var report: Report?
-    @Published var suggestionCount = 0
+    @Published var usage: UsageReport?
 
     private var ticker: Timer?
     private var lastFull = Date.distantPast
@@ -38,14 +35,8 @@ final class HelperModel: ObservableObject {
         pausedUntil = snap.pausedUntil
         currentApp = snap.app
         currentTitle = snap.title
-        currentProjectId = snap.project
         guard full || now.timeIntervalSince(lastFull) > 30 else { return }
         lastFull = now
-        tree = (try? store.projectTree()) ?? ProjectTree([])
-        let day = DayRange.day(containing: now)
-        report = try? ReportQueryService(store: store).report(day, now: now)
-        if let acts = try? store.activities(from: day.start, to: day.end), let entries = try? store.entries(from: day.start, to: day.end) {
-            suggestionCount = BlockClusterer().cluster(activities: acts, entries: entries, now: now).count
-        }
+        usage = try? store.usage(DayRange.day(containing: now))
     }
 }

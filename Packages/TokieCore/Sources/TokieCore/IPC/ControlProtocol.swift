@@ -88,13 +88,12 @@ public struct PermissionStatus: Codable, Sendable {
     public var automation: [Browser]
     public var screenRecording: PermissionState
     public var calendar: PermissionState
-    public var notifications: PermissionState
     public var fullDiskAccess: PermissionState
 
     public init(accessibility: PermissionState, automation: [Browser], screenRecording: PermissionState,
-                calendar: PermissionState, notifications: PermissionState, fullDiskAccess: PermissionState) {
+                calendar: PermissionState, fullDiskAccess: PermissionState) {
         self.accessibility = accessibility; self.automation = automation; self.screenRecording = screenRecording
-        self.calendar = calendar; self.notifications = notifications; self.fullDiskAccess = fullDiskAccess
+        self.calendar = calendar; self.fullDiskAccess = fullDiskAccess
     }
 }
 

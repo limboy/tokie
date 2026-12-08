@@ -2,44 +2,6 @@ import AppKit
 import SwiftUI
 import TokieCore
 
-/// A chip showing a project's color and name; opens a menu to pick another project.
-struct ProjectPickerChip: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var selection: Int64?
-    var allowNone = true
-    var noneLabel = "Uncategorized"
-
-    var body: some View {
-        Menu {
-            if allowNone {
-                Button(noneLabel) { selection = nil }
-                Divider()
-            }
-            ForEach(model.pickerProjects, id: \.project.id) { item in
-                Button {
-                    selection = item.project.id
-                } label: {
-                    Text(String(repeating: "    ", count: item.depth) + item.project.title)
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                ProjectDot(hex: selection == nil ? "#ADB5BD" : model.projectColor(selection), size: 8)
-                Text(selection == nil ? noneLabel : model.projectName(selection))
-                    .font(.system(size: 12, weight: .medium)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.muted)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Capsule().fill(Theme.canvas))
-            .overlay(Capsule().stroke(Theme.border))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-    }
-}
-
 /// Green pill switch from the prototype.
 struct PillSwitch: View {
     @Binding var isOn: Bool
@@ -148,21 +110,6 @@ struct ValueBar: View {
     }
 }
 
-/// Billing status badge with the prototype's tints.
-struct BillingBadge: View {
-    let status: BillingStatus
-    var body: some View {
-        let (bg, fg): (Color, Color) = switch status {
-        case .unbilled: (Color(light: 0xFFF4E6, dark: 0x3A2A12), Color(light: 0x8A4B00, dark: 0xFFC078))
-        case .billed: (Color(light: 0xEBFBEE, dark: 0x16301C), Color(light: 0x1E6B30, dark: 0x8CE99A))
-        case .nonBillable: (Theme.segmentBg, Theme.ink3)
-        }
-        Text(status.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(fg)
-            .padding(.horizontal, 8).frame(height: 20)
-            .background(Capsule().fill(bg))
-    }
-}
-
 extension View {
     /// Card chrome matching the prototype sections.
     func sectionCard(padding: CGFloat = 16) -> some View {
@@ -192,16 +139,48 @@ enum DateText {
     }
 }
 
-/// Keychain account for a provider's API key.
-enum AIKeys {
-    static func account(_ p: AIProviderKind) -> String { "api-key.\(p.rawValue)" }
+/// One app or website with its color, name and time; used by the sidebar, Overview and Reports.
+struct UsageLabel: View {
+    let key: UsageKey
+    var size: CGFloat = 13
+    var weight: Font.Weight = .regular
 
-    static func service(_ s: TokieSettings) -> AISummaryService {
-        AISummaryService(provider: s.aiProvider, model: s.model(for: s.aiProvider),
-                         apiKey: KeychainStore.get(account(s.aiProvider)), endpoint: s.aiEndpoint)
+    var body: some View {
+        HStack(spacing: 8) {
+            ProjectDot(hex: key.colorHex, size: 8)
+            Text(key.label).font(.system(size: size, weight: weight)).lineLimit(1).truncationMode(.middle)
+            if key.isSite {
+                Image(systemName: "globe").font(.system(size: size - 3)).foregroundStyle(Theme.muted)
+                    .help("Website")
+            }
+        }
+    }
+}
+
+struct FlowRow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, widest: CGFloat = 0
+        for s in subviews {
+            let sz = s.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > maxW { y += rowH + spacing; x = 0; rowH = 0 }
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowH)
     }
 
-    static func isConfigured(_ s: TokieSettings) -> Bool {
-        !s.aiProvider.needsKey || !(KeychainStore.get(account(s.aiProvider)) ?? "").isEmpty
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
+        for s in subviews {
+            let sz = s.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + sz.width > bounds.maxX { y += rowH + spacing; x = bounds.minX; rowH = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+        }
     }
 }

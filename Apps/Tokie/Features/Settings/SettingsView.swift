@@ -30,7 +30,6 @@ struct SettingsView: View {
                     switch app.settingsTab {
                     case .permissions: PermissionsTab()
                     case .tracking: TrackingTab()
-                    case .ai: AITab()
                     case .cli: CLITab()
                     }
                 }
@@ -105,12 +104,7 @@ struct PermissionsTab: View {
                         .padding(.leading, 150).padding(.bottom, 12).padding(.horizontal, 16)
                     }
                     divider
-                    permRow("Notifications", "Required", "Post-call and idle prompts.", s.notifications,
-                            action: s.notifications == .granted ? "Open System Settings" : "Allow") {
-                        if s.notifications == .notDetermined { request("request_notifications") } else { openPane("Notifications") }
-                    }
-                    divider
-                    permRow("Calendar", "Recommended", "Shows meetings on the timeline and names logged calls.", s.calendar,
+                    permRow("Calendar", "Recommended", "Shows meetings on the timeline.", s.calendar,
                             action: s.calendar == .granted ? "Open System Settings" : "Allow") {
                         if s.calendar == .notDetermined { request("request_calendar") } else { openPane("Privacy_Calendars") }
                     }
@@ -149,9 +143,7 @@ struct PermissionsTab: View {
     }
 
     private func openPane(_ anchor: String) {
-        let url = anchor == "Notifications"
-            ? URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
-            : URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
         NSWorkspace.shared.open(url)
     }
 
@@ -213,74 +205,73 @@ struct TrackingTab: View {
     @State private var confirmSample = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Idle threshold · \(s.idleThresholdMinutes) min").font(.system(size: 13, weight: .semibold))
+                            Text("Never fires during calls or while video keeps the display awake.")
+                                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                    }
+                    Slider(value: Binding(get: { Double(s.idleThresholdMinutes) }, set: { s.idleThresholdMinutes = Int($0) }),
+                           in: 1...30, step: 1) { editing in if !editing { save() } }
+                        .frame(maxWidth: 420)
+                }
+                .padding(16)
+                row("Detect calls and meetings", "While Zoom, Teams, FaceTime, Slack or a browser meeting is on, you aren’t marked idle.",
+                    $s.detectCalls)
+                row("Treat unconfirmed browser windows as private", "Fail-closed: if Tokie cannot confirm a window is normal, it records only “Private”.",
+                    $s.failClosedPrivateWindows)
+                row("Read Firefox address bar", "Uses Accessibility and may slow Firefox slightly. Off by default.", $s.readFirefoxAddressBar)
+                row("Import iPhone and iPad Screen Time", "Needs Full Disk Access and Screen Time sharing across devices. Coming in a later release.",
+                    $s.importScreenTime, disabled: true)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Idle threshold · \(s.idleThresholdMinutes) min").font(.system(size: 13, weight: .semibold))
-                        Text("Never fires during calls or while video keeps the display awake.")
+                        Text("Keep raw app activity").font(.system(size: 13, weight: .semibold))
+                        Text("Older activity is deleted, and titles and URLs only it used are removed from disk.")
                             .font(.system(size: 12)).foregroundStyle(Theme.muted)
                     }
                     Spacer()
+                    Picker("", selection: Binding(get: { s.retentionDays ?? 0 }, set: { s.retentionDays = $0 == 0 ? nil : $0; save() })) {
+                        Text("Forever").tag(0)
+                        Text("1 year").tag(365)
+                        Text("90 days").tag(90)
+                        Text("30 days").tag(30)
+                    }
+                    .labelsHidden().fixedSize()
                 }
-                Slider(value: Binding(get: { Double(s.idleThresholdMinutes) }, set: { s.idleThresholdMinutes = Int($0) }),
-                       in: 1...30, step: 1) { editing in if !editing { save() } }
-                    .frame(maxWidth: 420)
+                .padding(16)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
             }
-            .padding(16)
-            row("Detect calls and meetings", "Zoom, Teams, FaceTime, Slack and browser meetings. Calls under 60 seconds are ignored.",
-                $s.detectCalls)
-            row("Treat unconfirmed browser windows as private", "Fail-closed: if Tokie cannot confirm a window is normal, it records only “Private”.",
-                $s.failClosedPrivateWindows)
-            row("Read Firefox address bar", "Uses Accessibility and may slow Firefox slightly. Off by default.", $s.readFirefoxAddressBar)
-            row("Count uncategorized time as neutral", "Off: uncategorized time is left out of the productivity score. On: it counts as 0.5.",
-                $s.countUncategorizedAsNeutral)
-            row("Import iPhone and iPad Screen Time", "Needs Full Disk Access and Screen Time sharing across devices. Coming in a later release.",
-                $s.importScreenTime, disabled: true)
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Keep raw app activity").font(.system(size: 13, weight: .semibold))
-                    Text("Time entries are never deleted. Expired titles and URLs are removed from disk.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                Picker("", selection: Binding(get: { s.retentionDays ?? 0 }, set: { s.retentionDays = $0 == 0 ? nil : $0; save() })) {
-                    Text("Forever").tag(0)
-                    Text("1 year").tag(365)
-                    Text("90 days").tag(90)
-                    Text("30 days").tag(30)
-                }
-                .labelsHidden().fixedSize()
-            }
-            .padding(16)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
-        }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
-        .onAppear { if !loaded { s = app.settings; loaded = true } }
+            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
+            .onAppear { if !loaded { s = app.settings; loaded = true } }
 
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Data").font(.system(size: 14, weight: .bold))
-            Text("Database: \(TokiePaths.databaseURL.path)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                .textSelection(.enabled)
-            HStack(spacing: 8) {
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([TokiePaths.databaseURL]) }
-                    .buttonStyle(SmallBorderedButtonStyle())
-                Button("Clean up unused titles now") { app.helperCall("dictionary_gc") }
-                    .buttonStyle(SmallBorderedButtonStyle())
-                Button("Load sample week…") { confirmSample = true }
-                    .buttonStyle(SmallBorderedButtonStyle())
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Data").font(.system(size: 14, weight: .bold))
+                Text("Database: \(TokiePaths.databaseURL.path)").font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                    .textSelection(.enabled)
+                HStack(spacing: 8) {
+                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([TokiePaths.databaseURL]) }
+                        .buttonStyle(SmallBorderedButtonStyle())
+                    Button("Clean up unused titles now") { app.helperCall("dictionary_gc") }
+                        .buttonStyle(SmallBorderedButtonStyle())
+                    Button("Load sample week…") { confirmSample = true }
+                        .buttonStyle(SmallBorderedButtonStyle())
+                }
             }
-        }
-        .sectionCard()
-        .padding(.top, 16)
-        .confirmationDialog("Load the sample week?", isPresented: $confirmSample) {
-            Button("Load sample data") {
-                app.write(.rulesChanged) { try SampleData.seedDemoWeek($0) }
-                app.reviewDay = Calendar.current.startOfDay(for: Date())
+            .sectionCard()
+            .confirmationDialog("Load the sample week?", isPresented: $confirmSample) {
+                Button("Load sample data") {
+                    app.write { try SampleData.seedDemoWeek($0) }
+                    app.reviewDay = Calendar.current.startOfDay(for: Date())
+                }
+            } message: {
+                Text("Adds a full workday of activity for today and lighter activity for the previous six days. Your own data is kept.")
             }
-        } message: {
-            Text("Adds sample projects, rules, a full workday of activity for today and lighter activity for the previous six days. Your own data is kept.")
         }
     }
 
@@ -299,153 +290,6 @@ struct TrackingTab: View {
     }
 
     private func save() { app.saveSettings(s) }
-}
-
-// MARK: - AI
-
-struct AITab: View {
-    @EnvironmentObject var app: AppModel
-    @State private var provider: AIProviderKind = .anthropic
-    @State private var key = ""
-    @State private var storedKey: String?
-    @State private var model = ""
-    @State private var endpoint = ""
-    @State private var strict = false
-    @State private var testResult: String?
-    @State private var testing = false
-    @State private var sampleBlock: (SuggestedBlock, [Activity])?
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("AI summaries · bring your own key").font(.system(size: 14, weight: .bold))
-                SegmentedPicker(options: AIProviderKind.allCases, selection: $provider, label: { $0.label })
-                if provider.needsKey {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("API key (stored in Keychain)").font(.system(size: 12)).foregroundStyle(Theme.muted)
-                        SecureField(storedKey.map(KeychainStore.masked) ?? "Paste your API key", text: $key)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit(saveKey)
-                        HStack {
-                            if !key.isEmpty { Button("Save key", action: saveKey).controlSize(.small) }
-                            if storedKey != nil {
-                                Button("Remove key") { KeychainStore.set(AIKeys.account(provider), nil); storedKey = nil }
-                                    .controlSize(.small)
-                            }
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("OpenAI-compatible endpoint").font(.system(size: 12)).foregroundStyle(Theme.muted)
-                        TextField("http://127.0.0.1:11434/v1", text: $endpoint).textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                            .onSubmit(saveSettings)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Model").font(.system(size: 12)).foregroundStyle(Theme.muted)
-                    TextField(provider.defaultModel, text: $model).textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
-                        .onSubmit(saveSettings)
-                }
-                Text(provider == .local ? "Fully offline. Nothing leaves this Mac." : "Cloud. Each summary sends about 1 KB of redacted text.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                Toggle("Strict mode: send only app names and domains, no window titles", isOn: $strict)
-                    .toggleStyle(.checkbox).font(.system(size: 12))
-                    .onChange(of: strict) { _, _ in saveSettings() }
-                HStack(spacing: 10) {
-                    Button { test() } label: {
-                        HStack(spacing: 6) { if testing { ProgressView().controlSize(.mini) }; Text("Test connection") }
-                    }
-                    .buttonStyle(SecondaryButtonStyle(height: 30))
-                    .disabled(testing)
-                    if let testResult {
-                        Text(testResult).font(.system(size: 12)).foregroundStyle(testResult.hasPrefix("Connected") ? Theme.green : Theme.red)
-                            .lineLimit(3)
-                    }
-                }
-            }
-            .sectionCard(padding: 18)
-            .frame(maxWidth: .infinity)
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("What gets sent · redaction preview").font(.system(size: 14, weight: .bold))
-                CodeBlock(text: redactedPreview).frame(minHeight: 220)
-                Text("Query strings, fragments and your home folder are always stripped. Excluded and private activity never leaves this Mac.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            .sectionCard(padding: 18)
-            .frame(maxWidth: .infinity)
-        }
-        .onAppear(perform: loadState)
-        .onChange(of: provider) { old, new in
-            var s = app.settings
-            s.aiProvider = new
-            app.saveSettings(s)
-            loadState()
-        }
-    }
-
-    private func loadState() {
-        let s = app.settings
-        provider = s.aiProvider
-        model = s.model(for: provider)
-        endpoint = s.aiEndpoint
-        strict = s.aiStrictMode
-        storedKey = KeychainStore.get(AIKeys.account(provider))
-        key = ""
-        testResult = nil
-        if sampleBlock == nil {
-            let day = DayRange.days(endingOn: Date(), count: 7)
-            let acts = (try? app.store.activities(from: day.start, to: day.end)) ?? []
-            let entries = (try? app.store.entries(from: day.start, to: day.end)) ?? []
-            if let b = BlockClusterer().cluster(activities: acts, entries: entries).last {
-                sampleBlock = (b, acts.filter { $0.endAt > b.startAt && $0.startAt < b.endAt })
-            }
-        }
-    }
-
-    private func saveKey() {
-        guard !key.isEmpty else { return }
-        KeychainStore.set(AIKeys.account(provider), key.trimmingCharacters(in: .whitespacesAndNewlines))
-        storedKey = KeychainStore.get(AIKeys.account(provider))
-        key = ""
-    }
-
-    private func saveSettings() {
-        var s = app.settings
-        s.aiProvider = provider
-        s.aiModel[provider.rawValue] = model.trimmingCharacters(in: .whitespaces).isEmpty ? nil : model
-        s.aiEndpoint = endpoint.isEmpty ? s.aiEndpoint : endpoint
-        s.aiStrictMode = strict
-        app.saveSettings(s)
-    }
-
-    private func test() {
-        saveKey()
-        saveSettings()
-        testing = true
-        testResult = nil
-        let service = AIKeys.service(app.settings)
-        Task {
-            do {
-                let reply = try await service.test()
-                testResult = "Connected · \(service.model) replied “\(reply.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))”"
-            } catch {
-                testResult = error.localizedDescription
-            }
-            testing = false
-        }
-    }
-
-    private var redactedPreview: String {
-        if let (b, acts) = sampleBlock {
-            return PromptRedactor.context(block: b, activities: acts, events: [], tree: app.tree, strict: strict)
-        }
-        return strict
-            ? "13:05–14:50  Figma            1h 35m\n             linear.app        10m\nCalendar: (titles hidden)"
-            : "13:05–14:50  Figma · Acme — Dashboard v3   1h 35m\n             linear.app/acme/issue/ACME-212   10m\n             (?token=… stripped)"
-    }
 }
 
 // MARK: - CLI & MCP
@@ -487,7 +331,7 @@ struct CLITab: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 CodeBlock(text: "claude mcp add tokie -- \(linkTarget == nil ? bundledCLI.path : "tokie") mcp", copyable: true)
                     .frame(height: 60)
-                Text("Read tools (status, timeline, reports, projects) are always on. Write tools (projects, time entries) are available because the server runs as you on this Mac.")
+                Text("Read-only tools: current status, the day’s timeline, and time by app and website for any date range.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

@@ -20,6 +20,7 @@ struct ReviewView: View {
             }
         }
         .onAppear { vm.attach(app) }
+        .onChange(of: app.focus) { _, _ in vm.selection = nil }
         .task(id: LoadKey(day: app.reviewDay, range: vm.rangeKind, version: app.dataVersion)) {
             vm.attach(app)
             await vm.load()
@@ -39,54 +40,46 @@ struct ReviewView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(vm.range.map(DateText.range) ?? DateText.long(app.reviewDay))
                     .font(.system(size: 18, weight: .bold)).tracking(-0.2)
-                Text("\(DurationFormat.compact(vm.trackedSeconds)) tracked · \(DurationFormat.compact(vm.loggedSeconds)) logged · \(suggestionText)")
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 8)
+            if let key = app.focus { focusChip(key) }
             SegmentedPicker(options: ReviewModel.RangeKind.allCases, selection: $vm.rangeKind, label: { $0.rawValue })
             SegmentedPicker(options: ReviewModel.Zoom.allCases, selection: $vm.zoom, label: { $0.rawValue }, mono: true)
-            aiButton
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .padding(.top, 8)
     }
 
-    private var suggestionText: String {
-        switch vm.suggestions.count {
-        case 0: "no suggestions to review"
-        case 1: "1 suggestion to review"
-        default: "\(vm.suggestions.count) suggestions to review"
+    private var subtitle: String {
+        let tracked = "\(DurationFormat.compact(vm.trackedSeconds)) tracked"
+        let n = vm.usage?.items.count ?? 0
+        if n == 0 { return tracked }
+        return tracked + " · \(n) " + (n == 1 ? "app or site" : "apps and sites")
+    }
+
+    /// "Showing only github.com · 1h 2m  ✕"
+    private func focusChip(_ key: UsageKey) -> some View {
+        HStack(spacing: 6) {
+            UsageLabel(key: key, size: 12, weight: .semibold)
+            Text(DurationFormat.compact(vm.stat(for: key)?.seconds ?? 0)).font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Theme.ink3)
+            Button { app.focus = nil } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.muted)
+                    .frame(width: 16, height: 16).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Show all activity")
         }
+        .padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Theme.accentBg))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.accentBorder))
     }
 
     private func shiftDay(_ n: Int) {
         let step = n * vm.rangeKind.days
         app.reviewDay = Calendar.current.date(byAdding: .day, value: step, to: app.reviewDay) ?? app.reviewDay
-    }
-
-    private var aiButton: some View {
-        let on = vm.showAITitles && !vm.summaries.isEmpty
-        return Button {
-            if !vm.summaries.isEmpty && vm.suggestions.allSatisfy({ vm.summaries[$0.id] != nil }) {
-                vm.showAITitles.toggle()
-            } else {
-                Task { await vm.aiFill() }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                if vm.aiBusy { ProgressView().controlSize(.mini) } else { Image(systemName: "sparkles").font(.system(size: 12)) }
-                Text("AI fill").font(.system(size: 12, weight: .semibold))
-            }
-            .foregroundStyle(on ? Theme.accent : Theme.ink2)
-            .padding(.horizontal, 12).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.accentBg : Theme.canvas))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(on ? Theme.accentBorder : Theme.border2))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(vm.aiBusy)
-        .help("Summarize suggested blocks with your AI provider (Settings › AI)")
     }
 
     // MARK: Timeline
@@ -115,23 +108,11 @@ struct ReviewView: View {
     }
 
     private func trackHeader(width: CGFloat) -> some View {
-        let colW = max(60, (width - DayTimeline.gutter) / 4)
+        let cols = DayTimeline.columns(width: width)
         return HStack(spacing: 0) {
             Color.clear.frame(width: DayTimeline.gutter)
-            SectionLabel("Calendar").padding(.horizontal, 8).frame(width: colW, alignment: .leading)
-            SectionLabel("Mac activity").padding(.horizontal, 8).frame(width: colW, alignment: .leading)
-            HStack {
-                SectionLabel("Suggested")
-                Spacer()
-                if !vm.suggestions.isEmpty {
-                    Button("Accept all") { vm.acceptAll() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
-            .padding(.horizontal, 8).frame(width: colW, alignment: .leading)
-            SectionLabel("Time entries").padding(.horizontal, 8).frame(width: colW, alignment: .leading)
+            SectionLabel("Calendar").padding(.horizontal, 8).frame(width: cols.calendar, alignment: .leading)
+            SectionLabel("Mac activity").padding(.horizontal, 8).frame(width: cols.activity, alignment: .leading)
         }
         .frame(height: 36)
     }

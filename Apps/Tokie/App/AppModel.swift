@@ -9,23 +9,16 @@ struct AppAlert: Identifiable {
     var message: String
 }
 
-/// A rule pre-filled from an activity ("Create rule from this…"), consumed by the Projects screen.
-struct RuleDraft: Equatable {
-    var projectId: Int64?
-    var conditions: [RuleCondition]
-}
-
-/// App-wide state: the open database, the project tree, helper health and navigation.
+/// App-wide state: the open database, today's usage, helper health and navigation.
 @MainActor
 final class AppModel: ObservableObject {
     enum Screen: String, CaseIterable, Identifiable {
-        case review, overview, projects, reports, settings
+        case review, overview, reports, settings
         var id: String { rawValue }
         var title: String {
             switch self {
             case .review: "Review"
             case .overview: "Overview"
-            case .projects: "Projects & Rules"
             case .reports: "Reports"
             case .settings: "Settings"
             }
@@ -34,7 +27,6 @@ final class AppModel: ObservableObject {
             switch self {
             case .review: "list.bullet.indent"
             case .overview: "chart.bar"
-            case .projects: "folder"
             case .reports: "doc.text"
             case .settings: "gearshape"
             }
@@ -43,29 +35,29 @@ final class AppModel: ObservableObject {
             switch self {
             case .review: 1
             case .overview: 2
-            case .projects: 3
-            case .reports: 4
-            case .settings: 5
+            case .reports: 3
+            case .settings: 4
             }
         }
     }
 
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case permissions = "Permissions", tracking = "Tracking", ai = "AI", cli = "CLI & MCP"
+        case permissions = "Permissions", tracking = "Tracking", cli = "CLI & MCP"
         var id: String { rawValue }
     }
 
     @Published var screen: Screen = .review
     @Published var settingsTab: SettingsTab = .permissions
     @Published var reviewDay = Calendar.current.startOfDay(for: Date())
-    @Published var tree = ProjectTree([])
-    @Published var todayByProject: [Int64?: Double] = [:]
+    /// Today's time by app and site, for the sidebar.
+    @Published var today: UsageReport?
+    /// App or site picked in the sidebar: the timeline highlights only its activity.
+    @Published var focus: UsageKey?
     @Published var helper: HelperStatus?
     @Published var helperError: String?
     @Published var alert: AppAlert?
     /// Bumped whenever the database changes (here or in another process) so screens reload.
     @Published var dataVersion = 0
-    @Published var ruleDraft: RuleDraft?
     @Published var settings = TokieSettings()
 
     private(set) var db: DatabaseManager!
@@ -79,7 +71,7 @@ final class AppModel: ObservableObject {
             db = try DatabaseManager(role: .app)
             store = TokieStore(db)
             _ = try store.currentDeviceId()
-            if !db.isReadOnly { try SampleData.seedProjectsIfEmpty(store) }
+            if !db.isReadOnly { try SampleData.seedDefaultExclusionsIfEmpty(store) }
         } catch {
             loadError = error.localizedDescription
             return
@@ -103,11 +95,8 @@ final class AppModel: ObservableObject {
 
     func reload() {
         guard let store else { return }
-        tree = (try? store.projectTree()) ?? ProjectTree([])
         settings = store.settings()
-        if let r = try? ReportQueryService(store: store).report(DayRange.day(containing: Date())) {
-            todayByProject = r.byProject
-        }
+        today = try? store.usage(DayRange.day(containing: Date()))
         dataVersion += 1
     }
 
@@ -177,11 +166,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Helpers for views
+    // MARK: Focus
 
-    func projectName(_ id: Int64?) -> String { id == nil ? "Uncategorized" : tree.displayName(id) }
-    func projectColor(_ id: Int64?) -> String { tree.color(id) }
-
-    /// Projects in tree order, for pickers.
-    var pickerProjects: [(project: Project, depth: Int)] { tree.flattened(includeArchived: false) }
+    /// Sidebar click: show today's timeline with only this app or site highlighted; click again to clear.
+    func toggleFocus(_ key: UsageKey) {
+        if focus == key && screen == .review {
+            focus = nil
+        } else {
+            focus = key
+            reviewDay = Calendar.current.startOfDay(for: Date())
+            screen = .review
+        }
+    }
 }

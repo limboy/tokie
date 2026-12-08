@@ -102,6 +102,12 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
 @Suite struct ReclassifierTests {
     @Test func tupleBatchMatchesNaivePerRow() throws {
         let store = try makeStore()
+        let coding = try store.save(Project(title: "Coding"))
+        let browsing = try store.save(Project(title: "Browsing"))
+        let comms = try store.save(Project(title: "Comms"))
+        try store.save(Rule(projectId: coding.id, priority: 1, conditions: [RuleCondition(field: .appName, op: .in, value: "Xcode, Cursor")]))
+        try store.save(Rule(projectId: browsing.id, priority: 2, conditions: [RuleCondition(field: .domain, op: .in, value: "linear.app, news.ycombinator.com")]))
+        try store.save(Rule(projectId: comms.id, priority: 3, conditions: [RuleCondition(field: .appName, op: .in, value: "Slack, Mail")]))
         try SampleData.seedDemoWeek(store, endingOn: Date(unix: 1_796_688_000))
         // Shuffle rule priorities to make sure order matters.
         let rules = try store.rules().filter { !$0.isExclusion }
@@ -110,15 +116,18 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         let engine = RuleEngine(rules: try store.rules())
         let all = try store.activities(from: Date(unix: 0), to: Date(unix: 2_000_000_000))
         #expect(!all.isEmpty)
+        #expect(all.contains { $0.projectId != nil })
         #expect(all.contains { $0.title == nil || $0.path == nil })
         for a in all { #expect(a.projectId == engine.classify(a.ruleContext)) }
     }
 
     @Test func lockedRowsAreKept() throws {
         let store = try makeStore()
+        let coding = try store.save(Project(title: "Coding"))
+        let leisure = try #require(try store.save(Project(title: "Leisure")).id)
         try SampleData.seedDemoWeek(store, endingOn: Date(unix: 1_796_688_000))
         let a = try #require(try store.activities(from: Date(unix: 0), to: Date(unix: 2_000_000_000)).first)
-        let leisure = try #require(try store.projects().first { $0.title == "Leisure" }?.id)
+        try store.save(Rule(projectId: coding.id, priority: 1, conditions: [RuleCondition(field: .appName, op: .equals, value: a.appName)]))
         try store.assign(activityIds: [a.id], to: leisure)
         try BatchReclassifier.reclassify(store.db)
         let after = try store.activities(from: Date(unix: 0), to: Date(unix: 2_000_000_000)).first { $0.id == a.id }
@@ -196,107 +205,66 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
     }
 }
 
-@Suite struct ReportTests {
-    func act(_ id: Int64, _ s: Double, _ e: Double, project: Int64?) -> Activity {
-        Activity(id: id, startAt: s, endAt: e, appKey: "a", appName: "A", projectId: project)
+@Suite struct UsageTests {
+    let day = DayRange(start: Date(unix: 0), end: Date(unix: 86400))
+
+    func act(_ id: Int64, _ s: Double, _ e: Double, app: String = "Xcode", title: String? = nil, domain: String? = nil,
+             isPrivate: Bool = false, idle: Bool = false) -> Activity {
+        Activity(id: id, startAt: s, endAt: e, appKey: app, appName: app,
+                 title: isPrivate ? PrivacyConstants.privateTitle : title, path: isPrivate ? nil : domain.map { "https://\($0)/" },
+                 domain: isPrivate ? nil : domain, isIdle: idle)
     }
 
-    @Test func entriesWinOverlapAndNothingDoubleCounts() {
-        let range = DayRange(start: Date(unix: 0), end: Date(unix: 86400))
-        let acts = [act(1, 1000, 1900, project: 1), act(2, 1900, 2800, project: 1)]
-        let entry = TaskEntry(id: 1, deviceId: 1, startAt: 1500, endAt: 3000, title: "x", projectId: 2, source: .manualEntry)
-        let tree = ProjectTree([Project(id: 1, title: "One", productivityScore: 1.0), Project(id: 2, title: "Two", productivityScore: 0.0)])
-        let r = ReportQueryService.compute(range: range, activities: acts, entries: [entry], tree: tree)
-        #expect(r.trackedSeconds == 1800)
-        #expect(r.loggedSeconds == 1500)
-        #expect(r.totalSeconds == 2000)
-        #expect(r.byProject[1] == 500)
-        #expect(r.byProject[2] == 1500)
-        #expect(r.productivityScore == 25)
+    @Test func browserTabsCountTowardTheirSite() {
+        let acts = [act(1, 0, 600, app: "Google Chrome", title: "PR #12", domain: "github.com"),
+                    act(2, 600, 900, app: "Google Chrome", title: "HN", domain: "news.ycombinator.com"),
+                    act(3, 900, 2100, title: "main.swift")]
+        let r = UsageReport.compute(range: day, activities: acts)
+        #expect(r.trackedSeconds == 2100)
+        #expect(r.items.map(\.key) == [.app("Xcode"), .site("github.com"), .site("news.ycombinator.com")])
+        #expect(r.apps.map(\.key) == [.app("Xcode"), .app("Google Chrome")])
+        #expect(r.apps.first { $0.key == .app("Google Chrome") }?.seconds == 900)
+        #expect(r.sites.count == 2)
+        #expect(r.sites.first?.apps == ["Google Chrome"])
+        #expect(r.sites.first?.details.first?.title == "PR #12")
+    }
+
+    @Test func privateWindowsStayUnderTheApp() {
+        let r = UsageReport.compute(range: day, activities: [act(1, 0, 300, app: "Safari", isPrivate: true)])
+        #expect(r.items.map(\.key) == [.app("Safari")])
+        #expect(r.sites.isEmpty)
+        #expect(r.items.first?.details.first?.title == PrivacyConstants.privateTitle)
+    }
+
+    @Test func idleAndOverlapDoNotCount() {
+        let acts = [act(1, 0, 600), act(2, 300, 900, app: "Mail"), act(3, 900, 2000, idle: true)]
+        let r = UsageReport.compute(range: day, activities: acts)
+        #expect(r.trackedSeconds == 900)
+        #expect(r.items.contains { $0.key == .app("Xcode") && $0.seconds == 600 })
     }
 
     @Test func crossMidnightIsClipped() {
-        let day = DayRange(start: Date(unix: 86400), end: Date(unix: 172800))
-        let a = act(1, 86400 - 300, 86400 + 300, project: nil)
-        let r = ReportQueryService.compute(range: day, activities: [a], entries: [], tree: ProjectTree([]))
+        let next = DayRange(start: Date(unix: 86400), end: Date(unix: 172800))
+        let r = UsageReport.compute(range: next, activities: [act(1, 86400 - 300, 86400 + 300)])
         #expect(r.trackedSeconds == 300)
-        #expect(r.productivityScore == nil)
+        #expect(r.byDay.first?.seconds == 300)
     }
 
-    @Test func runningTimerCountsToNow() {
-        let range = DayRange(start: Date(unix: 0), end: Date(unix: 86400))
-        let e = TaskEntry(id: 1, deviceId: 1, startAt: 1000, endAt: 1030, title: "t", source: .manualTimer, isRunning: true)
-        let r = ReportQueryService.compute(range: range, activities: [], entries: [e], tree: ProjectTree([]), now: Date(unix: 4600))
-        #expect(r.loggedSeconds == 3600)
-    }
-}
-
-@Suite struct ClustererTests {
-    func act(_ id: Int64, _ s: Double, _ e: Double, _ p: Int64?, app: String = "Xcode") -> Activity {
-        Activity(id: id, startAt: s, endAt: e, appKey: app, appName: app, title: app, projectId: p)
+    @Test func colorsAreStable() {
+        #expect(UsageKey.site("github.com").colorHex == UsagePalette.hex(for: "github.com"))
+        #expect(UsagePalette.hex(for: "Xcode") == UsagePalette.hex(for: "xcode"))
     }
 
-    @Test func absorbsShortInterruptions() {
-        let acts = [act(1, 0, 600, 1), act(2, 600, 640, nil, app: "Slack"), act(3, 640, 1500, 1)]
-        let blocks = BlockClusterer().cluster(activities: acts, entries: [])
-        #expect(blocks.count == 1)
-        #expect(blocks[0].startAt == 0 && blocks[0].endAt == 1500)
-        #expect(blocks[0].dominantProjectId == 1)
-    }
-
-    @Test func longInterruptionSplits() {
-        let acts = [act(1, 0, 600, 1), act(2, 600, 800, 2, app: "Figma"), act(3, 800, 1400, 1)]
-        let blocks = BlockClusterer().cluster(activities: acts, entries: [])
-        #expect(blocks.count == 2)
-        #expect(blocks.allSatisfy { $0.dominantProjectId == 1 })
-    }
-
-    @Test func belowMinimumIsDropped() {
-        #expect(BlockClusterer().cluster(activities: [act(1, 0, 200, 1)], entries: []).isEmpty)
-    }
-
-    @Test func uninformativeUncategorizedBlockIsDropped() {
-        // Private Chrome window plus apps with no window titles: nothing to review.
-        let acts = [Activity(id: 1, startAt: 0, endAt: 360, appKey: "c", appName: "Google Chrome", title: PrivacyConstants.privateTitle),
-                    Activity(id: 2, startAt: 360, endAt: 480, appKey: "t", appName: "Tokie"),
-                    Activity(id: 3, startAt: 480, endAt: 540, appKey: "f", appName: "Finder")]
-        #expect(BlockClusterer().cluster(activities: acts, entries: []).isEmpty)
-    }
-
-    @Test func uncategorizedBlockWithTitlesIsKept() {
-        let acts = [Activity(id: 1, startAt: 0, endAt: 600, appKey: "p", appName: "Preview", title: "invoice.pdf")]
-        let blocks = BlockClusterer().cluster(activities: acts, entries: [])
-        #expect(blocks.count == 1)
-        #expect(blocks[0].dominantProjectId == nil)
-    }
-
-    @Test func coveredTimeIsExcluded() {
-        let e = TaskEntry(id: 1, deviceId: 1, startAt: 0, endAt: 1500, title: "done", source: .manualEntry)
-        #expect(BlockClusterer().cluster(activities: [act(1, 0, 1500, 1)], entries: [e]).isEmpty)
-    }
-}
-
-@Suite struct RedactorTests {
-    @Test func stripsQueryAndFragment() {
-        #expect(PromptRedactor.stripURL("https://x.com/a?token=secret#frag") == "https://x.com/a")
-        #expect(PromptRedactor.stripURL(NSHomeDirectory() + "/Projects/a.swift") == "~/Projects/a.swift")
-    }
-
-    @Test func privateNeverReachesPrompt() {
-        let block = SuggestedBlock(startAt: 0, endAt: 1000, dominantProjectId: nil, confidence: 1, breakdown: [], activityIds: [])
-        let acts = [Activity(id: 1, startAt: 0, endAt: 500, appKey: "s", appName: "Safari", title: "Private"),
-                    Activity(id: 2, startAt: 500, endAt: 1000, appKey: "s", appName: "Safari", title: "Docs",
-                             path: "https://site.dev/p?session=abc", domain: "site.dev")]
-        let text = PromptRedactor.context(block: block, activities: acts, events: [], tree: ProjectTree([]), strict: false)
-        #expect(!text.contains("session=abc"))
-        #expect(text.contains("Private browsing"))
-        let strict = PromptRedactor.context(block: block, activities: acts, events: [], tree: ProjectTree([]), strict: true)
-        #expect(!strict.contains("Docs"))
-    }
-
-    @Test func parsesModelJSON() throws {
-        let s = try AISummaryService.parse("Sure:\n{\"title\": \"Fix bug\", \"notes\": \"n\", \"suggested_project_id\": 4}")
-        #expect(s.title == "Fix bug" && s.suggestedProjectId == 4)
+    @Test func exportSkipsPrivateTitles() {
+        let acts = [act(1, 0, 300, app: "Safari", isPrivate: true), act(2, 300, 900, app: "Google Chrome", title: "PR", domain: "github.com")]
+        let r = UsageReport.compute(range: day, activities: acts)
+        var opts = ExportOptions()
+        opts.includeActivities = true
+        let csv = Exporter.csv(report: r, activities: acts, options: opts)
+        #expect(csv.contains("site,github.com,10"))
+        #expect(csv.contains("Safari,,Private,"))
+        let json = Exporter.json(report: r, activities: acts, options: opts)
+        #expect(json.contains("\"private\" : true"))
     }
 }
 

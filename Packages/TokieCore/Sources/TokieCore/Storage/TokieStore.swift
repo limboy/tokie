@@ -247,18 +247,9 @@ public struct TokieSettings: Codable, Sendable, Equatable {
     public var importScreenTime: Bool = false
     /// nil = forever
     public var retentionDays: Int? = nil
-    public var countUncategorizedAsNeutral: Bool = false
-    public var aiProvider: AIProviderKind = .anthropic
-    public var aiModel: [String: String] = [:]
-    public var aiEndpoint: String = "http://127.0.0.1:11434/v1"
-    public var aiStrictMode: Bool = false
     public var calendarIdentifiers: [String]? = nil
 
     public init() {}
-
-    public func model(for provider: AIProviderKind) -> String {
-        aiModel[provider.rawValue] ?? provider.defaultModel
-    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -269,11 +260,6 @@ public struct TokieSettings: Codable, Sendable, Equatable {
         readFirefoxAddressBar = (try? c.decode(Bool.self, forKey: .readFirefoxAddressBar)) ?? d.readFirefoxAddressBar
         importScreenTime = (try? c.decode(Bool.self, forKey: .importScreenTime)) ?? d.importScreenTime
         retentionDays = try? c.decode(Int.self, forKey: .retentionDays)
-        countUncategorizedAsNeutral = (try? c.decode(Bool.self, forKey: .countUncategorizedAsNeutral)) ?? d.countUncategorizedAsNeutral
-        aiProvider = (try? c.decode(AIProviderKind.self, forKey: .aiProvider)) ?? d.aiProvider
-        aiModel = (try? c.decode([String: String].self, forKey: .aiModel)) ?? d.aiModel
-        aiEndpoint = (try? c.decode(String.self, forKey: .aiEndpoint)) ?? d.aiEndpoint
-        aiStrictMode = (try? c.decode(Bool.self, forKey: .aiStrictMode)) ?? d.aiStrictMode
         calendarIdentifiers = try? c.decode([String].self, forKey: .calendarIdentifiers)
     }
 }

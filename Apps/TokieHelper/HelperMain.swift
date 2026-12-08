@@ -1,7 +1,6 @@
 import AppKit
 import TokieCore
 import TokieTracking
-import UserNotifications
 
 @main
 enum HelperMain {
@@ -26,7 +25,7 @@ enum HelperMain {
 }
 
 @MainActor
-final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollectorDelegate, UNUserNotificationCenterDelegate {
+final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     var db: DatabaseManager!
     var store: TokieStore!
     var collector: ActivityCollector!
@@ -34,7 +33,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
     let calendar = CalendarService()
     var statusController: StatusItemController!
     var model: HelperModel!
-    var panels: PanelController!
     var darwinObserver: DarwinNotifier.Observer?
     var versionWatcher: Timer?
     var maintenanceTimer: Timer?
@@ -45,16 +43,18 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
             db = try DatabaseManager(role: .helper)
             store = TokieStore(db)
             _ = try store.currentDeviceId()
-            if db.isReadOnly { NSLog("TokieHelper: database schema is newer than this build; running read-only.") }
+            if db.isReadOnly {
+                NSLog("TokieHelper: database schema is newer than this build; running read-only.")
+            } else {
+                try? SampleData.seedDefaultExclusionsIfEmpty(store)
+            }
             collector = try ActivityCollector(store: store)
         } catch {
             NSLog("TokieHelper: failed to open database: \(error)")
             exit(1) // non-zero: launchd restarts us
         }
 
-        collector.delegate = self
         model = HelperModel(store: store, collector: collector)
-        panels = PanelController(store: store, calendar: calendar)
         statusController = StatusItemController(model: model, actions: self)
 
         if !db.isReadOnly {
@@ -80,9 +80,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
                 self.model.refresh(full: true)
             }
         }
-
-        UNUserNotificationCenter.current().delegate = self
-        registerNotificationCategories()
 
         // Restart on update (§4.1 step 3): when the bundle's version changes and settles, exit non-zero.
         versionWatcher = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -145,7 +142,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
         case "ping":
             return .success(helperStatus())
         case "permission_status":
-            return .success(await PermissionProbe.status(calendar: calendar))
+            return .success(PermissionProbe.status(calendar: calendar))
         case "request_automation":
             guard let bundle = req.args["bundle_id"] else { return .failure("bundle_id required") }
             let state = await Task.detached { PermissionProbe.requestAutomation(bundleId: bundle) }.value
@@ -158,9 +155,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
             return .success(Empty())
         case "request_calendar":
             let ok = await calendar.requestAccess()
-            return .success(["granted": ok ? "1" : "0"])
-        case "request_notifications":
-            let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
             return .success(["granted": ok ? "1" : "0"])
         case "calendars":
             return .success(calendar.calendars(enabled: store.settings().calendarIdentifiers))
@@ -182,12 +176,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
         case "reload_rules":
             collector.reloadRules()
             return .success(Empty())
-        case "show_idle_prompt_demo":
-            panels.showIdle(start: Date().addingTimeInterval(-33 * 60), end: Date())
-            return .success(Empty())
-        case "show_call_prompt_demo":
-            panels.showCall(.init(appName: "Zoom", bundleId: "us.zoom.xos", start: Date().addingTimeInterval(-32 * 60), end: Date()))
-            return .success(Empty())
         default:
             return .failure("Unknown command \(req.cmd)")
         }
@@ -199,58 +187,6 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
                             lastWriteAt: snap.lastWrite?.unix, paused: snap.paused, pausedUntil: snap.pausedUntil?.unix,
                             currentApp: snap.app, currentTitle: snap.title, currentProjectId: snap.project,
                             idle: snap.idle, inCall: snap.inCall)
-    }
-
-    // MARK: ActivityCollectorDelegate
-
-    nonisolated func collectorIdleReturned(start: Date, end: Date) {
-        MainActor.assumeIsolated { panels.showIdle(start: start, end: end) }
-    }
-
-    nonisolated func collectorCallEnded(_ call: CallDetector.Call) {
-        MainActor.assumeIsolated {
-            let minutes = Int((call.end.timeIntervalSince(call.start) / 60).rounded())
-            let content = UNMutableNotificationContent()
-            content.title = "\(call.appName) call ended"
-            content.body = "Detected a \(minutes)-minute call. Click to log it as a time entry."
-            content.categoryIdentifier = "call"
-            content.userInfo = ["app": call.appName, "bundle": call.bundleId, "start": call.start.unix, "end": call.end.unix]
-            Task { @MainActor in
-                let settings = await UNUserNotificationCenter.current().notificationSettings()
-                let authorized = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
-                if authorized {
-                    let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-                    try? await UNUserNotificationCenter.current().add(req)
-                } else {
-                    self.panels.showCall(call)
-                }
-            }
-        }
-    }
-
-    // MARK: Notifications
-
-    private func registerNotificationCategories() {
-        let log = UNNotificationAction(identifier: "log", title: "Log time", options: [.foreground])
-        let call = UNNotificationCategory(identifier: "call", actions: [log], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([call])
-    }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
-    }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let category = response.notification.request.content.categoryIdentifier
-        let action = response.actionIdentifier
-        let app = info["app"] as? String, bundle = info["bundle"] as? String
-        let start = info["start"] as? Double, end = info["end"] as? Double
-        await MainActor.run {
-            if category == "call", let app, let bundle, let start, let end, action != UNNotificationDismissActionIdentifier {
-                panels.showCall(.init(appName: app, bundleId: bundle, start: Date(unix: start), end: Date(unix: end)))
-            }
-        }
     }
 }
 

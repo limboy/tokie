@@ -1,10 +1,9 @@
 import AppKit
 import TokieCore
-import UserNotifications
 
 /// Real TCC state as seen by TokieHelper (the GUI cannot check this for itself, §2.4).
 public enum PermissionProbe {
-    public static func status(calendar: CalendarService) async -> PermissionStatus {
+    public static func status(calendar: CalendarService) -> PermissionStatus {
         let browsers: [PermissionStatus.Browser] = BrowserExtractor.known.compactMap { b in
             guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) != nil else { return nil }
             let running = !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleId).isEmpty
@@ -21,19 +20,11 @@ public enum PermissionProbe {
             }
             return .init(bundleId: b.bundleId, name: b.name, state: state, running: running)
         }
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        let notif: PermissionState
-        switch settings.authorizationStatus {
-        case .authorized, .provisional: notif = .granted
-        case .notDetermined: notif = .notDetermined
-        default: notif = .denied
-        }
         return PermissionStatus(
             accessibility: AXExtractor.isTrusted ? .granted : .denied,
             automation: browsers,
             screenRecording: CGWindowExtractor.hasScreenRecording ? .granted : .optionalOff,
             calendar: calendar.authorization,
-            notifications: notif,
             fullDiskAccess: hasFullDiskAccess ? .granted : .optionalOff
         )
     }

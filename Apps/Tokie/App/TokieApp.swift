@@ -73,7 +73,6 @@ struct RootView: View {
                     switch model.screen {
                     case .review: ReviewView()
                     case .overview: OverviewView()
-                    case .projects: ProjectsView()
                     case .reports: ReportsView()
                     case .settings: SettingsView()
                     }

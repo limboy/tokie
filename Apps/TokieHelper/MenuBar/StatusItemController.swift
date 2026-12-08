@@ -11,7 +11,7 @@ protocol StatusItemActions: AnyObject {
     func quitHelper()
 }
 
-/// `NSStatusItem` with a filled icon while tracking, hollow when paused, and a live clock while a timer runs (§6.2).
+/// `NSStatusItem` with a filled icon while tracking and a hollow one (plus "Paused") while paused (§6.2).
 @MainActor
 final class StatusItemController: NSObject {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -30,7 +30,7 @@ final class StatusItemController: NSObject {
             self?.popover.performClose(nil)
         })
         // Let the popover follow the SwiftUI content's height. Without this it keeps the size measured
-        // at creation, and taller content (e.g. once recent-project chips load) is centered and clipped.
+        // at creation, and taller content (e.g. once today's top apps load) is centered and clipped.
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
         if let button = item.button {
@@ -120,44 +120,30 @@ struct MenuBarPopoverView: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if let pid = model.currentProjectId {
-                HStack(spacing: 6) {
-                    ProjectDot(hex: model.tree.color(pid), size: 8)
-                    Text(model.tree.byId[pid]?.title ?? "").font(.system(size: 11, weight: .medium)).lineLimit(1)
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Capsule().fill(Theme.segmentBg))
-            }
         }
     }
 
     private var today: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                stat("Today", DurationFormat.compact(model.report?.totalSeconds ?? 0))
-                stat("Logged", DurationFormat.compact(model.report?.loggedSeconds ?? 0))
-                stat("Score", model.report?.productivityScore.map(String.init) ?? "–")
+                stat("Today", DurationFormat.compact(model.usage?.trackedSeconds ?? 0))
+                stat("Apps", "\(model.usage?.apps.count ?? 0)")
+                stat("Websites", "\(model.usage?.sites.count ?? 0)")
             }
-            GeometryReader { geo in
-                let parts = projectShares
-                HStack(spacing: 2) {
-                    ForEach(parts, id: \.0) { item in
-                        RoundedRectangle(cornerRadius: 2).fill(Color(hex: item.1))
-                            .frame(width: max(2, geo.size.width * item.2 - 2))
+            let top = Array((model.usage?.items ?? []).prefix(4))
+            if !top.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(top) { s in
+                        HStack(spacing: 8) {
+                            ProjectDot(hex: s.key.colorHex, size: 8)
+                            Text(s.key.label).font(.system(size: 12)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(DurationFormat.compact(s.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                        }
                     }
                 }
             }
-            .frame(height: 8)
-            .background(RoundedRectangle(cornerRadius: 3).fill(Theme.track))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
         }
-    }
-
-    private var projectShares: [(String, String, Double)] {
-        guard let r = model.report, r.totalSeconds > 0 else { return [] }
-        var roots: [Int64?: Double] = [:]
-        for (pid, secs) in r.byProject { roots[pid.map { model.tree.rootId($0) }, default: 0] += secs }
-        return roots.sorted { $0.value > $1.value }.map { ("\($0.key ?? -1)", model.tree.color($0.key), $0.value / r.totalSeconds) }
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
@@ -198,9 +184,7 @@ struct MenuBarPopoverView: View {
         VStack(spacing: 2) {
             link("Open Tokie", "⌘O") { actions?.openMainApp(path: nil) }
                 .keyboardShortcut("o")
-            link("Review \(model.suggestionCount) suggestion\(model.suggestionCount == 1 ? "" : "s")", model.suggestionCount > 0 ? "\(model.suggestionCount)" : "") {
-                actions?.openMainApp(path: "open?view=review")
-            }
+            link("Today’s timeline", "") { actions?.openMainApp(path: "open?view=review") }
             link("Settings…", "⌘,") { actions?.openMainApp(path: "open?view=settings") }
                 .keyboardShortcut(",")
             link("Quit TokieHelper", "⌘Q") { actions?.quitHelper() }

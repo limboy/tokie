@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ExportFormat: String, Sendable, CaseIterable, Identifiable {
-    case csv, json, markdown, pdf, xlsx
+    case csv, json, markdown
     public var id: String { rawValue }
 
     public var label: String {
@@ -9,61 +9,48 @@ public enum ExportFormat: String, Sendable, CaseIterable, Identifiable {
         case .csv: "CSV"
         case .json: "JSON"
         case .markdown: "Markdown"
-        case .pdf: "PDF"
-        case .xlsx: "XLSX"
         }
     }
 
     public var fileExtension: String { self == .markdown ? "md" : rawValue }
-    /// PDF and XLSX are scheduled for M7.
-    public var isAvailable: Bool { self == .csv || self == .json || self == .markdown }
 }
 
 public struct ExportOptions: Sendable, Equatable {
-    public var includeEntries = true
+    /// Every activity row, not just the per-app and per-site totals.
     public var includeActivities = false
-    public var groupByProject = true
+    /// Leave out window titles, page titles and paths.
     public var stripTitles = false
     public init() {}
 }
 
-/// CSV / JSON / Markdown exporters (§M5). Numbers come from the same `ReportQueryService` as the UI.
-public struct Exporter: Sendable {
-    public let tree: ProjectTree
-    public init(tree: ProjectTree) { self.tree = tree }
-
-    public func export(format: ExportFormat, range: DayRange, entries: [TaskEntry], activities: [Activity],
-                       options: ExportOptions, now: Date = Date()) -> String {
+/// CSV / JSON / Markdown export of tracked time. Totals come from `UsageReport`, the same numbers the UI shows.
+public enum Exporter {
+    public static func export(format: ExportFormat, report: UsageReport, activities: [Activity], options: ExportOptions) -> String {
         switch format {
-        case .csv: return csv(entries: entries, activities: activities, options: options, now: now)
-        case .json: return json(range: range, entries: entries, activities: activities, options: options, now: now)
-        case .markdown, .pdf, .xlsx: return markdown(range: range, entries: entries, activities: activities, options: options, now: now)
+        case .csv: csv(report: report, activities: activities, options: options)
+        case .json: json(report: report, activities: activities, options: options)
+        case .markdown: markdown(report: report, activities: activities, options: options)
         }
     }
 
     // MARK: CSV
 
-    public func csv(entries: [TaskEntry], activities: [Activity], options: ExportOptions, now: Date = Date()) -> String {
-        var lines: [String] = []
-        if options.includeEntries {
-            lines.append("date,start,end,title,project,billing_status,duration_min,notes")
-            for e in sorted(entries) {
-                let start = Date(unix: e.startAt), end = Date(unix: e.effectiveEnd(now: now.unix))
-                lines.append([TimeFormat.isoDay(start), TimeFormat.hm(start), TimeFormat.hm(end),
-                              options.stripTitles ? "" : e.title, tree.path(e.projectId), e.billingStatus.rawValue,
-                              String(Int((e.duration(now: now.unix) / 60).rounded())), options.stripTitles ? "" : (e.notes ?? "")]
-                    .map(Self.csvField).joined(separator: ","))
-            }
+    public static func csv(report: UsageReport, activities: [Activity], options: ExportOptions) -> String {
+        var lines = ["kind,name,minutes"]
+        for s in report.items {
+            lines.append([s.key.isSite ? "site" : "app", s.key.label, String(Int((s.seconds / 60).rounded()))]
+                .map(csvField).joined(separator: ","))
         }
         if options.includeActivities {
-            if !lines.isEmpty { lines.append("") }
-            lines.append("date,start,end,app,title,path,project,duration_sec")
-            for a in activities {
+            lines.append("")
+            lines.append("date,start,end,app,site,title,path,duration_sec")
+            for a in sorted(activities) {
                 let start = Date(unix: a.startAt), end = Date(unix: a.endAt)
+                let title = a.isPrivate ? PrivacyConstants.privateTitle : (a.title ?? "")
                 lines.append([TimeFormat.isoDay(start), TimeFormat.hm(start), TimeFormat.hm(end), a.appName,
-                              options.stripTitles ? "" : (a.title ?? ""), options.stripTitles ? "" : (a.path ?? ""),
-                              tree.path(a.projectId), String(Int(a.duration.rounded()))]
-                    .map(Self.csvField).joined(separator: ","))
+                              a.isPrivate ? "" : (a.domain ?? ""), options.stripTitles ? "" : title,
+                              options.stripTitles ? "" : (a.path ?? ""), String(Int(a.duration.rounded()))]
+                    .map(csvField).joined(separator: ","))
             }
         }
         return lines.joined(separator: "\n") + "\n"
@@ -78,40 +65,27 @@ public struct Exporter: Sendable {
 
     // MARK: JSON
 
-    public func json(range: DayRange, entries: [TaskEntry], activities: [Activity], options: ExportOptions, now: Date = Date()) -> String {
+    public static func json(report: UsageReport, activities: [Activity], options: ExportOptions) -> String {
+        let range = report.range
         var root: [String: Any] = [
             "from": TimeFormat.isoDay(range.start),
             "to": TimeFormat.isoDay(range.end.addingTimeInterval(-1)),
+            "tracked_min": Int((report.trackedSeconds / 60).rounded()),
+            "apps": report.apps.map { usageJSON($0, options) },
+            "sites": report.sites.map { usageJSON($0, options) },
         ]
-        if options.includeEntries {
-            root["entries"] = sorted(entries).map { e -> [String: Any] in
-                var d: [String: Any] = [
-                    "date": TimeFormat.isoDay(Date(unix: e.startAt)),
-                    "start": ISO8601DateFormatter().string(from: Date(unix: e.startAt)),
-                    "end": ISO8601DateFormatter().string(from: Date(unix: e.effectiveEnd(now: now.unix))),
-                    "project": tree.path(e.projectId),
-                    "billing_status": e.billingStatus.rawValue,
-                    "duration_min": Int((e.duration(now: now.unix) / 60).rounded()),
-                    "source": e.source.rawValue,
-                    "running": e.isRunning,
-                ]
-                if !options.stripTitles {
-                    d["title"] = e.title
-                    if let n = e.notes { d["notes"] = n }
-                }
-                return d
-            }
-        }
         if options.includeActivities {
-            root["activities"] = activities.map { a -> [String: Any] in
+            let iso = ISO8601DateFormatter()
+            root["activities"] = sorted(activities).map { a -> [String: Any] in
                 var d: [String: Any] = [
-                    "start": ISO8601DateFormatter().string(from: Date(unix: a.startAt)),
-                    "end": ISO8601DateFormatter().string(from: Date(unix: a.endAt)),
+                    "start": iso.string(from: Date(unix: a.startAt)),
+                    "end": iso.string(from: Date(unix: a.endAt)),
                     "app": a.appName,
-                    "project": tree.path(a.projectId),
                     "duration_sec": Int(a.duration.rounded()),
                 ]
-                if !options.stripTitles {
+                if let dom = a.domain, !a.isPrivate { d["site"] = dom }
+                if a.isPrivate { d["private"] = true }
+                if !options.stripTitles, !a.isPrivate {
                     if let t = a.title { d["title"] = t }
                     if let p = a.path { d["path"] = p }
                 }
@@ -122,53 +96,50 @@ public struct Exporter: Sendable {
         return String(decoding: data, as: UTF8.self) + "\n"
     }
 
+    static func usageJSON(_ s: UsageStat, _ options: ExportOptions) -> [String: Any] {
+        var d: [String: Any] = ["name": s.key.label, "minutes": Int((s.seconds / 60).rounded())]
+        if s.key.isSite { d["browsers"] = s.apps }
+        if !options.stripTitles {
+            d["top_titles"] = s.details.map { ["title": $0.title, "minutes": Int(($0.seconds / 60).rounded())] }
+        }
+        return d
+    }
+
     // MARK: Markdown
 
-    public func markdown(range: DayRange, entries: [TaskEntry], activities: [Activity], options: ExportOptions, now: Date = Date()) -> String {
+    public static func markdown(report: UsageReport, activities: [Activity], options: ExportOptions) -> String {
+        let range = report.range
         let f = DateFormatter()
         f.dateFormat = "MMM d"
         let lastDay = range.end.addingTimeInterval(-1)
         let heading = range.days.count == 1
             ? "## " + DateFormatter.localizedString(from: range.start, dateStyle: .full, timeStyle: .none)
             : "## \(f.string(from: range.start)) – \(f.string(from: lastDay)), \(Calendar.current.component(.year, from: lastDay))"
-        var out = [heading, ""]
-        let list = sorted(entries)
-        let total = list.reduce(0) { $0 + $1.duration(now: now.unix) }
-        out.append("**Total:** \(DurationFormat.padded(total))")
-        out.append("")
-        func line(_ e: TaskEntry) -> String {
-            let title = options.stripTitles ? "(entry)" : e.title
-            return "- \(title) (\(DurationFormat.padded(e.duration(now: now.unix))))"
-        }
-        if options.includeEntries {
-            if options.groupByProject {
-                var groups: [Int64?: [TaskEntry]] = [:]
-                for e in list { groups[e.projectId, default: []].append(e) }
-                let ordered = groups.sorted { a, b in
-                    a.value.reduce(0) { $0 + $1.duration(now: now.unix) } > b.value.reduce(0) { $0 + $1.duration(now: now.unix) }
+        var out = [heading, "", "**Tracked:** \(DurationFormat.padded(report.trackedSeconds))", ""]
+        func section(_ title: String, _ stats: [UsageStat]) {
+            guard !stats.isEmpty else { return }
+            out.append("### \(title)")
+            for s in stats {
+                out.append("- \(s.key.label) — \(DurationFormat.padded(s.seconds))")
+                if !options.stripTitles {
+                    for d in s.details.prefix(3) { out.append("  - \(d.title) (\(DurationFormat.compact(d.seconds)))") }
                 }
-                for (pid, es) in ordered {
-                    let secs = es.reduce(0) { $0 + $1.duration(now: now.unix) }
-                    out.append("### \(tree.displayName(pid)) — \(DurationFormat.padded(secs))")
-                    out.append(contentsOf: es.map(line))
-                    out.append("")
-                }
-            } else {
-                out.append(contentsOf: list.map(line))
-                out.append("")
             }
+            out.append("")
         }
+        section("Apps", report.apps)
+        section("Websites", report.sites)
         if options.includeActivities {
-            out.append("### Raw activity")
-            var apps: [String: Double] = [:]
-            for a in activities { apps[a.appName, default: 0] += a.duration }
-            for (app, secs) in apps.sorted(by: { $0.value > $1.value }) {
-                out.append("- \(app) — \(DurationFormat.padded(secs))")
+            out.append("### Activity")
+            for a in sorted(activities) {
+                let what = options.stripTitles || a.isPrivate ? (a.isPrivate ? PrivacyConstants.privateTitle : "") : (a.title ?? "")
+                let site = a.isPrivate ? "" : (a.domain.map { " · \($0)" } ?? "")
+                out.append("- \(TimeFormat.hm(Date(unix: a.startAt)))–\(TimeFormat.hm(Date(unix: a.endAt))) \(a.appName)\(site)\(what.isEmpty ? "" : " · \(what)")")
             }
             out.append("")
         }
         return out.joined(separator: "\n")
     }
 
-    func sorted(_ entries: [TaskEntry]) -> [TaskEntry] { entries.sorted { $0.startAt < $1.startAt } }
+    static func sorted(_ activities: [Activity]) -> [Activity] { activities.filter { !$0.isIdle }.sorted { $0.startAt < $1.startAt } }
 }
