@@ -218,7 +218,7 @@ public final class ActivityCollector: @unchecked Sendable {
             lastAXTitle[pid] = title
             var tab = lastTab[browser.bundleId]
             let due = now.timeIntervalSince(lastBrowserQuery[browser.bundleId] ?? .distantPast) >= 8
-            if browser.family != .firefox, titleChanged || due || tab == nil {
+            if !browser.family.usesAccessibility, titleChanged || due || tab == nil {
                 lastBrowserQuery[browser.bundleId] = now
                 if BrowserExtractor.permission(bundleId: browser.bundleId, ask: false) == .granted {
                     tab = BrowserExtractor.activeTab(browser, pid: pid)
@@ -231,11 +231,15 @@ public final class ActivityCollector: @unchecked Sendable {
                 lastBrowserQuery[browser.bundleId] = now
                 lastTab[browser.bundleId] = BrowserExtractor.TabInfo(url: AXExtractor.firefoxAddress(pid: pid), title: title, isPrivate: nil)
                 tab = lastTab[browser.bundleId]
+            } else if browser.family == .ladybird, titleChanged || due || tab == nil {
+                lastBrowserQuery[browser.bundleId] = now
+                lastTab[browser.bundleId] = BrowserExtractor.TabInfo(url: AXExtractor.addressBar(pid: pid, maxDepth: 8), title: title, isPrivate: nil)
+                tab = lastTab[browser.bundleId]
             }
 
-            let hasAutomation = browser.family == .firefox || tab != nil
+            let hasAutomation = browser.family.usesAccessibility || tab != nil
             if hasAutomation || settings.failClosedPrivateWindows {
-                if PrivateWindowDetector.isPrivate(browser: browser, tab: browser.family == .firefox ? nil : tab,
+                if PrivateWindowDetector.isPrivate(browser: browser, tab: browser.family.usesAccessibility ? nil : tab,
                                                    axTitle: title, failClosed: settings.failClosedPrivateWindows) {
                     return ActivitySample(appKey: key, bundleId: bundle, executablePath: exec, appName: name,
                                           title: PrivacyConstants.privateTitle, path: nil)

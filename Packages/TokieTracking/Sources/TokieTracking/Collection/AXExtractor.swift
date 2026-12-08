@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import TokieCore
 
 /// L1: focused window title and document via the Accessibility API, with a 300 ms messaging timeout (§5.1).
 public enum AXExtractor {
@@ -22,23 +23,66 @@ public enum AXExtractor {
         return WindowInfo(title: title.flatMap { $0.isEmpty ? nil : $0 }, document: document.flatMap { $0.isEmpty ? nil : $0 })
     }
 
-    /// Firefox: depth-limited search for the URL bar text field (off by default; see Settings).
-    public static func firefoxAddress(pid: pid_t, maxDepth: Int = 6) -> String? {
+    static func isAddressValue(_ raw: String) -> Bool {
+        let v = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !v.isEmpty, !v.contains(" "), !v.hasPrefix("/"), !v.hasPrefix("~") else { return false }
+        guard v.contains("://") || !v.contains("@") else { return false }
+        guard let domain = DomainExtractor.domain(from: v) else { return false }
+        return v.contains("://") || domain.rangeOfCharacter(from: .letters) != nil
+    }
+
+    /// Breadth-first search over browser chrome for an address bar field.
+    public static func addressBar(pid: pid_t, maxDepth: Int = 6) -> String? {
         guard isTrusted else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
         guard let window: AXUIElement = copy(app, kAXFocusedWindowAttribute) else { return nil }
-        func walk(_ el: AXUIElement, _ depth: Int) -> String? {
-            if depth > maxDepth { return nil }
+        AXUIElementSetMessagingTimeout(window, 0.3)
+
+        var queue: [(AXUIElement, Int)] = [(window, 0)]
+        var idx = 0
+        var visited = 0
+        let maxNodes = 200
+        var fallback: String?
+
+        while idx < queue.count, visited < maxNodes {
+            let (el, depth) = queue[idx]
+            idx += 1
+            visited += 1
+
             let role: String? = copy(el, kAXRoleAttribute)
-            if role == kAXTextFieldRole as String || role == "AXComboBox" {
-                if let v: String = copy(el, kAXValueAttribute), v.contains(".") && !v.contains(" ") { return v }
+            if role == "AXWebArea" { continue }
+
+            if role == (kAXTextFieldRole as String) || role == "AXComboBox" {
+                let placeholder: String? = copy(el, kAXPlaceholderValueAttribute)
+                let desc: String? = copy(el, kAXDescriptionAttribute)
+                let axTitle: String? = copy(el, kAXTitleAttribute)
+                let hint = [placeholder, desc, axTitle].compactMap { $0?.lowercased() }.joined(separator: " ")
+
+                if !hint.contains("find"),
+                   let raw: String = copy(el, kAXValueAttribute) {
+                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if isAddressValue(trimmed) {
+                        if hint.contains("address") || hint.contains("url") || hint.contains("location") {
+                            return trimmed
+                        }
+                        if fallback == nil { fallback = trimmed }
+                    }
+                }
             }
-            guard let kids: [AXUIElement] = copy(el, kAXChildrenAttribute) else { return nil }
-            for k in kids.prefix(40) { if let found = walk(k, depth + 1) { return found } }
-            return nil
+
+            if depth < maxDepth, let kids: [AXUIElement] = copy(el, kAXChildrenAttribute) {
+                for k in kids.prefix(40) {
+                    queue.append((k, depth + 1))
+                }
+            }
         }
-        return walk(window, 0)
+        return fallback
+    }
+
+    /// Firefox: depth-limited search for the URL bar text field (off by default; see Settings).
+    public static func firefoxAddress(pid: pid_t, maxDepth: Int = 6) -> String? {
+        addressBar(pid: pid, maxDepth: maxDepth)
     }
 
     static func copy<T>(_ el: AXUIElement, _ attr: String) -> T? {

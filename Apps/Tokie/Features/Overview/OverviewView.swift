@@ -17,21 +17,26 @@ struct OverviewView: View {
     private struct LoadKey: Hashable { var range: RangeKind; var version: Int }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                if let r = report {
-                    kpis(r)
-                    if rangeKind != .today { trend(r) }
-                    HStack(alignment: .top, spacing: 20) {
-                        list("Top apps", r.apps, note: "A browser counts as one app here.").frame(maxWidth: .infinity)
-                        list("Top websites", r.sites, note: "Private windows never show a site or URL.").frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
+            Rectangle().fill(Theme.border).frame(height: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let r = report {
+                        kpis(r)
+                        if rangeKind != .today { trend(r) }
+                        HStack(alignment: .top, spacing: 20) {
+                            list("Top apps", r.apps, note: "A browser counts as one app here.").frame(maxWidth: .infinity)
+                            list("Top websites", r.sites, note: "Private windows never show a site or URL.").frame(maxWidth: .infinity)
+                        }
                     }
                 }
+                .padding(.horizontal, 28)
+                .padding(.top, 20)
+                .padding(.bottom, 28)
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 36)
-            .padding(.bottom, 28)
         }
         .task(id: LoadKey(range: rangeKind, version: app.dataVersion)) {
             report = try? app.store.usage(range)

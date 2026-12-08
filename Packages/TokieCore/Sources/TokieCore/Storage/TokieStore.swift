@@ -244,7 +244,6 @@ public struct TokieSettings: Codable, Sendable, Equatable {
     public var detectCalls: Bool = true
     public var failClosedPrivateWindows: Bool = true
     public var readFirefoxAddressBar: Bool = false
-    public var importScreenTime: Bool = false
     /// nil = forever
     public var retentionDays: Int? = nil
 
@@ -257,7 +256,6 @@ public struct TokieSettings: Codable, Sendable, Equatable {
         detectCalls = (try? c.decode(Bool.self, forKey: .detectCalls)) ?? d.detectCalls
         failClosedPrivateWindows = (try? c.decode(Bool.self, forKey: .failClosedPrivateWindows)) ?? d.failClosedPrivateWindows
         readFirefoxAddressBar = (try? c.decode(Bool.self, forKey: .readFirefoxAddressBar)) ?? d.readFirefoxAddressBar
-        importScreenTime = (try? c.decode(Bool.self, forKey: .importScreenTime)) ?? d.importScreenTime
         retentionDays = try? c.decode(Int.self, forKey: .retentionDays)
     }
 }

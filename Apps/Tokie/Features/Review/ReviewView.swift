@@ -48,8 +48,7 @@ struct ReviewView: View {
             SegmentedPicker(options: ReviewModel.Zoom.allCases, selection: $vm.zoom, label: { $0.rawValue }, mono: true)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 36)
-        .padding(.bottom, 14)
+        .padding(.vertical, 14)
     }
 
     private var subtitle: String {

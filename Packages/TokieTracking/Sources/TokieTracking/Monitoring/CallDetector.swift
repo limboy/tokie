@@ -123,6 +123,7 @@ public final class CallDetector {
 
     func meetingName(browser: BrowserExtractor.Browser, pid: pid_t, now: Date) -> String? {
         if let (at, name) = lastBrowserCheck[browser.bundleId], now.timeIntervalSince(at) < 60 { return name }
+        guard !browser.family.usesAccessibility else { return nil }
         guard BrowserExtractor.permission(bundleId: browser.bundleId, ask: false) == .granted else { return nil }
         let urls = BrowserExtractor.allTabURLs(browser, pid: pid)
         var name: String?

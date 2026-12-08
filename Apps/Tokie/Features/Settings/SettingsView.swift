@@ -8,7 +8,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Settings").font(.system(size: 22, weight: .bold)).tracking(-0.3)
-                .padding(.horizontal, 28).padding(.top, 36).padding(.bottom, 14)
+                .padding(.horizontal, 28).padding(.top, 16).padding(.bottom, 6)
             HStack(spacing: 22) {
                 ForEach(AppModel.SettingsTab.allCases) { t in
                     let on = app.settingsTab == t
@@ -78,7 +78,7 @@ struct PermissionsTab: View {
 
             if let s = status {
                 VStack(spacing: 0) {
-                    permRow("Accessibility", "Required", "Reads window titles and document paths, and the Firefox address bar.",
+                    permRow("Accessibility", "Required", "Reads window titles and document paths, and Firefox/Ladybird address bars.",
                             s.accessibility, action: s.accessibility == .granted ? "Open System Settings" : "Grant access") {
                         if s.accessibility == .granted { openPane("Privacy_Accessibility") } else { request("request_accessibility") }
                     }
@@ -114,9 +114,6 @@ struct PermissionsTab: View {
                             s.screenRecording, action: s.screenRecording == .granted ? "Open System Settings" : "Enable") {
                         if s.screenRecording == .granted { openPane("Privacy_ScreenCapture") } else { request("request_screen_recording") }
                     }
-                    divider
-                    permRow("Full Disk Access", "Optional", "Imports iPhone and iPad Screen Time (coming in a later release).",
-                            s.fullDiskAccess, action: "Open System Settings") { openPane("Privacy_AllFiles") }
                 }
                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.canvas))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
@@ -174,7 +171,7 @@ struct PermissionsTab: View {
     }
 
     private func handleBrowserPill(_ b: PermissionStatus.Browser) {
-        if b.bundleId == "org.mozilla.firefox" {
+        if b.usesAccessibility {
             if b.state == .granted { openPane("Privacy_Accessibility") } else { request("request_accessibility") }
         } else if b.state == .granted || b.state == .denied {
             openPane("Privacy_Automation")
@@ -193,8 +190,8 @@ struct PermissionsTab: View {
     }
 
     private func browserPillHelp(_ b: PermissionStatus.Browser) -> String {
-        if b.bundleId == "org.mozilla.firefox" {
-            return b.state == .granted ? "Open Accessibility settings" : "Firefox uses Accessibility"
+        if b.usesAccessibility {
+            return b.state == .granted ? "Open Accessibility settings" : "\(b.name) uses Accessibility"
         }
         switch b.state {
         case .granted: return "Open Automation settings"
@@ -205,7 +202,7 @@ struct PermissionsTab: View {
     }
 
     private func pendingBrowser(_ s: PermissionStatus) -> PermissionStatus.Browser? {
-        let ae = s.automation.filter { $0.bundleId != "org.mozilla.firefox" }
+        let ae = s.automation.filter { !$0.usesAccessibility }
         if let running = ae.first(where: { $0.state == .needsAttention }) { return running }
         if automationState(s) == .notDetermined { return ae.first { $0.state != .granted } }
         return nil
@@ -218,7 +215,7 @@ struct PermissionsTab: View {
 
     private func automationState(_ s: PermissionStatus) -> PermissionState {
         if s.automation.isEmpty { return .notDetermined }
-        let ae = s.automation.filter { $0.bundleId != "org.mozilla.firefox" }
+        let ae = s.automation.filter { !$0.usesAccessibility }
         if ae.contains(where: { $0.state == .denied }) { return .denied }
         if ae.contains(where: { $0.state == .needsAttention }) { return .needsAttention }
         if ae.contains(where: { $0.state == .granted }) || s.automation.allSatisfy({ $0.state == .granted }) { return .granted }
@@ -298,8 +295,6 @@ struct TrackingTab: View {
                 row("Treat unconfirmed browser windows as private", "Fail-closed: if Tokie cannot confirm a window is normal, it records only “Private”.",
                     $s.failClosedPrivateWindows)
                 row("Read Firefox address bar", "Uses Accessibility and may slow Firefox slightly. Off by default.", $s.readFirefoxAddressBar)
-                row("Import iPhone and iPad Screen Time", "Needs Full Disk Access and Screen Time sharing across devices. Coming in a later release.",
-                    $s.importScreenTime, disabled: true)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Keep raw app activity").font(.system(size: 13, weight: .semibold))

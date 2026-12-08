@@ -7,9 +7,9 @@ public enum PermissionProbe {
         let browsers: [PermissionStatus.Browser] = BrowserExtractor.known.compactMap { b in
             guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) != nil else { return nil }
             let running = !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleId).isEmpty
-            if b.family == .firefox {
-                // Firefox is read through Accessibility, not Apple Events.
-                return .init(bundleId: b.bundleId, name: b.name, state: AXExtractor.isTrusted ? .granted : .needsAttention, running: running)
+            if b.family.usesAccessibility {
+                // Firefox and Ladybird are read through Accessibility, not Apple Events.
+                return .init(bundleId: b.bundleId, name: b.name, state: AXExtractor.isTrusted ? .granted : .needsAttention, running: running, usesAccessibility: true)
             }
             let state: PermissionState
             switch BrowserExtractor.permission(bundleId: b.bundleId, ask: false) {
@@ -18,26 +18,21 @@ public enum PermissionProbe {
             case .needsConsent: state = .needsAttention
             case .notRunning, .unknown: state = .notDetermined
             }
-            return .init(bundleId: b.bundleId, name: b.name, state: state, running: running)
+            return .init(bundleId: b.bundleId, name: b.name, state: state, running: running, usesAccessibility: false)
         }
         return PermissionStatus(
             accessibility: AXExtractor.isTrusted ? .granted : .denied,
             automation: browsers,
-            screenRecording: CGWindowExtractor.hasScreenRecording ? .granted : .optionalOff,
-            fullDiskAccess: hasFullDiskAccess ? .granted : .optionalOff
+            screenRecording: CGWindowExtractor.hasScreenRecording ? .granted : .optionalOff
         )
-    }
-
-    /// FDA can only be inferred by trying to read a protected file.
-    public static var hasFullDiskAccess: Bool {
-        let path = NSHomeDirectory() + "/Library/Application Support/Knowledge/knowledgeC.db"
-        if FileManager.default.fileExists(atPath: path) { return FileManager.default.isReadableFile(atPath: path) }
-        let tcc = NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db"
-        return FileManager.default.isReadableFile(atPath: tcc)
     }
 
     /// Triggers the Automation prompt for one browser (only from an explicit user action).
     public static func requestAutomation(bundleId: String) async -> PermissionState {
+        if BrowserExtractor.browser(for: bundleId)?.family.usesAccessibility == true {
+            requestAccessibility()
+            return AXExtractor.isTrusted ? .granted : .needsAttention
+        }
         switch BrowserExtractor.permission(bundleId: bundleId, ask: false) {
         case .granted: return .granted
         case .denied: return .denied

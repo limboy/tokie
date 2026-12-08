@@ -83,20 +83,30 @@ public struct PermissionStatus: Codable, Sendable {
         public var name: String
         public var state: PermissionState
         public var running: Bool
-        public init(bundleId: String, name: String, state: PermissionState, running: Bool) {
+        public var usesAccessibility: Bool
+
+        public init(bundleId: String, name: String, state: PermissionState, running: Bool, usesAccessibility: Bool = false) {
             self.bundleId = bundleId; self.name = name; self.state = state; self.running = running
+            self.usesAccessibility = usesAccessibility
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            bundleId = try c.decode(String.self, forKey: .bundleId)
+            name = try c.decode(String.self, forKey: .name)
+            state = try c.decode(PermissionState.self, forKey: .state)
+            running = try c.decode(Bool.self, forKey: .running)
+            usesAccessibility = (try? c.decode(Bool.self, forKey: .usesAccessibility))
+                ?? (bundleId == "org.mozilla.firefox" || bundleId == "org.ladybird.Ladybird")
         }
     }
 
     public var accessibility: PermissionState
     public var automation: [Browser]
     public var screenRecording: PermissionState
-    public var fullDiskAccess: PermissionState
 
-    public init(accessibility: PermissionState, automation: [Browser], screenRecording: PermissionState,
-                fullDiskAccess: PermissionState) {
+    public init(accessibility: PermissionState, automation: [Browser], screenRecording: PermissionState) {
         self.accessibility = accessibility; self.automation = automation; self.screenRecording = screenRecording
-        self.fullDiskAccess = fullDiskAccess
     }
 }
 

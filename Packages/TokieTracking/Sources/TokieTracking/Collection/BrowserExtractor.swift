@@ -6,7 +6,10 @@ import Carbon
 /// Never prompts: only sends after `AEDeterminePermissionToAutomateTarget(askUserIfNeeded: false)` says yes,
 /// and only to the process that is already frontmost (sending to a closed app would launch it).
 public enum BrowserExtractor {
-    public enum Family: Sendable { case chromium, safari, firefox }
+    public enum Family: Sendable {
+        case chromium, safari, firefox, ladybird
+        public var usesAccessibility: Bool { self == .firefox || self == .ladybird }
+    }
 
     public struct Browser: Sendable, Hashable {
         public var bundleId: String
@@ -22,6 +25,7 @@ public enum BrowserExtractor {
         Browser(bundleId: "com.microsoft.edgemac", name: "Edge", family: .chromium),
         Browser(bundleId: "com.vivaldi.Vivaldi", name: "Vivaldi", family: .chromium),
         Browser(bundleId: "org.mozilla.firefox", name: "Firefox", family: .firefox),
+        Browser(bundleId: "org.ladybird.Ladybird", name: "Ladybird", family: .ladybird),
     ]
 
     public static func browser(for bundleId: String?) -> Browser? {
@@ -111,14 +115,14 @@ public enum BrowserExtractor {
             guard url != nil || title != nil else { return nil }
             // Safari has no scriptable private flag; the caller cross-checks with the AX title.
             return TabInfo(url: url, title: title, isPrivate: nil)
-        case .firefox:
+        case .firefox, .ladybird:
             return nil
         }
     }
 
     /// Every tab URL of every window (used only while a browser holds the microphone).
     public static func allTabURLs(_ browser: Browser, pid: pid_t) -> [String] {
-        guard browser.family != .firefox else { return [] }
+        guard !browser.family.usesAccessibility else { return [] }
         let tabClass = browser.family == .safari ? "bTab" : "CrTb"
         let allWindows = specifier(want: "cwin", form: "indx", data: NSAppleEventDescriptor(enumCode: fourCC("all ")), from: nil)
         let allTabs = specifier(want: tabClass, form: "indx", data: NSAppleEventDescriptor(enumCode: fourCC("all ")), from: allWindows)
@@ -144,6 +148,9 @@ public enum PrivateWindowDetector {
         case .firefox:
             guard let axTitle else { return failClosed }
             return axTitle.hasSuffix("Private Browsing") || axTitle.hasSuffix("Navigation privée") || axTitle.hasSuffix("Privater Modus")
+        case .ladybird:
+            guard let axTitle else { return failClosed }
+            return axTitle.hasSuffix("(Private)") || axTitle.hasSuffix("Private Browsing")
         case .chromium:
             guard let tab else { return failClosed }
             guard let flag = tab.isPrivate else { return failClosed }
