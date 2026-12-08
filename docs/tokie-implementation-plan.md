@@ -53,7 +53,7 @@
 2. **直连标准应用支持目录**：数据库、Unix Socket、缓存和预编译脚本直接存放于 `~/Library/Application Support/Tokie/`，CLI 与 GUI 访问路径完全透明一致。
 3. **可使用全局 TCC 能力（但仍须逐项授权）**：可使用 `AXUIElement` 遍历全局前台窗口树、`CGWindowListCopyWindowInfo` 兜底窗口标题、以及通过 `AESendMessage` 向任意浏览器查询标签页。**注意：关闭沙盒 ≠ 免除 TCC**——Accessibility、Automation、Screen Recording、Full Disk Access、Calendar 仍需用户按 Bundle 逐项授权，且授权归属于实际调用 API 的进程（见 §2.4）。
 4. **可读取系统私有使用数据库**：引导用户开启 Full Disk Access 后，可只读打开 `knowledgeC.db` / Biome 流，无沙盒隔离阻断（该数据源为 Apple 私有且无文档，结构与位置随系统版本变化，见 §5.3 风险说明）。
-5. **内嵌独立 Helper 与命令行工具**：通过 `SMAppService.agent` 注册 LaunchAgent 拉起 `TokieHelper.app`（`KeepAlive = { SuccessfulExit = false }`，崩溃自动重启、用户主动退出则不重启），并在 App Bundle 内嵌 `tokie` 二进制（Settings 中一键软链至 `~/.local/bin/tokie`，或经管理员授权安装到 `/usr/local/bin`——Apple Silicon 默认无此目录），默认以 `stdio` 运行 MCP Server。
+5. **内嵌独立 Helper 与命令行工具**：通过 `SMAppService.agent` 注册 LaunchAgent 拉起 `TokieHelper.app`（`KeepAlive = { SuccessfulExit = false }`，崩溃自动重启、用户/升级流程主动以 0 退出则不自动拉起；plist 配置 `AssociatedBundleIdentifiers` 使系统设置 Login Items 正确展示 "Tokie" 品牌），并在 App Bundle 内嵌 `tokie` 二进制（Settings 中一键软链至 `~/.local/bin/tokie`，或经管理员授权安装到 `/usr/local/bin`——Apple Silicon 默认无此目录），默认以 `stdio` 运行 MCP Server。
 6. **自由发布与热更新**：直接走 **Developer ID Application 签名 → Hardened Runtime → `notarytool` 公证 → DMG 分发 → Sparkle 2 Appcast**，迭代发布无需等待 App Store 人工审核。
 
 ### 2.3 整体系统架构图
@@ -76,7 +76,7 @@ flowchart TD
         IDLE["IdleMonitor & CallDetector 状态机"]
         CAL["CalendarService (EventKit 单点授权)"]
         ST["ScreenTimeImporter (M7, 只读水位线导入)"]
-        MENU["NSStatusItem 菜单栏快捷计时器"]
+        MENU["NSStatusItem 菜单栏 & 返工/会后弹窗"]
         SDEF["TokieHelper.sdef (AppleScript 服务端)"]
         UDS["Unix Domain Socket 控制服务端 (0600 + getpeereid)"]
     end
@@ -94,7 +94,7 @@ flowchart TD
     end
 
     subgraph GUI["Tokie.app (主交互窗口)"]
-        TL["Review 垂直多轨时间线 & 返工弹窗"]
+        TL["Review 垂直多轨时间线"]
         OV["Overview 仪表盘 & 报表导出"]
         PRJ["Projects & Rules 可视化编辑器"]
         SET["TCC 权限体检与 BYOK 设置"]
@@ -211,13 +211,14 @@ tokie/
   PRAGMA synchronous = NORMAL;
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 5000;
+  PRAGMA recursive_triggers = ON; -- 确保 projects / rules 的 ON DELETE CASCADE 同样触发 sync_changelog
   PRAGMA auto_vacuum = INCREMENTAL; -- 须在建库首个表之前设置，供 §4.4 字典回收后释放空间
   ```
 * **并发模型**：`TokieHelper` 持有可写 `DatabasePool`（WAL 模式下 1 写多读不互相阻塞）；`Tokie.app` 正常持有读写连接（用于用户编辑项目、规则、TaskEntry），`tokie` CLI 按只读模式（`Configuration(readonly: true)`）或通过 UDS 请求 Helper 执行写入，避免锁竞争。长事务（如全量规则重算）分批提交，单批 `< 200ms`，避免 Helper 写入触发 `busy_timeout`。
 * **Schema 迁移与版本门禁（三进程共享一库）**：
   1. **唯一迁移执行者**：只有 `TokieHelper` 在启动时运行 GRDB `DatabaseMigrator`；`Tokie.app` 与 CLI 永不执行迁移。
   2. **版本门禁（`SchemaVersionGate`）**：每个二进制编译期内置其支持的 `PRAGMA user_version` 上限。打开数据库时若库版本 **高于** 自身版本，则进入只读降级模式并提示「请更新 Tokie / 重启 Helper」，**绝不写入**；若库版本 **低于** 自身版本（Helper 尚未迁移），GUI/CLI 通过 UDS 请求 Helper 迁移，Helper 不可达则只读。
-  3. **升级流程**：Sparkle 替换 App Bundle 后，旧 Helper 仍在运行旧代码。`Tokie.app` 在 Sparkle `willRelaunch` 回调中通过 UDS 让 Helper 先 Flush `SessionBuffer` 并以非零状态退出，由 LaunchAgent 用新 Bundle 内的 Helper 重新拉起并执行迁移。
+  3. **升级流程（规避旧 Binary 抢跑与 `launchd` 节流）**：Sparkle 的 `updaterWillRelaunchApplication` 触发时新 Bundle 尚未替换 `/Applications/Tokie.app`。此时 `Tokie.app` 应通过 UDS 让旧 Helper Flush `SessionBuffer` 并以 **status 0 正常退出**（因 `KeepAlive = { SuccessfulExit = false }`，`launchd` 不会在替换期间拉起旧版 Helper）。待 Sparkle 完成目录替换并启动**新版 `Tokie.app`** 后，新版 GUI 调用 `SMAppService.agent.register()`（若 UDS 不可达则主动拉起新版 Helper），由新版 Helper 执行迁移并恢复采集。
   4. 迁移只做向前兼容的加列/加表；破坏性变更走「新表 + 回填 + 切换」两步，跨两个版本完成。
 
 ### 4.2 核心 SQLite DDL
@@ -307,7 +308,8 @@ CREATE TABLE app_activities (
     is_idle INTEGER NOT NULL DEFAULT 0,
     source TEXT NOT NULL DEFAULT 'macos_tracker'
         CHECK (source IN ('macos_tracker', 'ios_screentime', 'call_detector', 'idle_resolved')),
-    CHECK (end_at >= start_at)
+    CHECK (end_at >= start_at),
+    CHECK (end_at - start_at <= 900) -- 硬保证所有写入路径（含 ios_screentime / call / idle）经统一切片函数按 ≤900s 拆分，确保 §4.3 索引范围永远有界
 );
 
 -- 6. 人类语义化任务时间块（对应 Timing 的 TaskActivity / Time Entries）
@@ -316,7 +318,7 @@ CREATE TABLE task_entries (
     uuid TEXT NOT NULL UNIQUE,
     device_id INTEGER NOT NULL REFERENCES devices(id),
     start_at REAL NOT NULL,
-    end_at REAL NOT NULL, -- 运行中（is_running=1）为 Helper 每 30s 更新的心跳时间；崩溃/断电后以最后心跳恢复，不会无限延长
+    end_at REAL NOT NULL, -- 运行中（is_running=1）为 Helper 每 30s 更新的心跳时间；启动恢复时若停机 >120s 则自动定格于最后心跳并弹可调通知，<=120s（如升级重启）无缝续跑
     tz_offset_seconds INTEGER NOT NULL,
     title TEXT NOT NULL,
     notes TEXT,
@@ -328,12 +330,15 @@ CREATE TABLE task_entries (
     is_running INTEGER NOT NULL DEFAULT 0 CHECK (is_running IN (0, 1)),
     ai_generated INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
+    updated_at REAL NOT NULL,
+    CHECK (end_at >= start_at)
 );
 
 -- 7. 键值元数据与多机增量同步预留表（M7 ScreenTime 水位线 / M8 同步）
---    sync_changelog 从 V1 起即由 projects / rules / task_entries 的 AFTER INSERT/UPDATE/DELETE 触发器写入（以 uuid 为实体标识），
---    否则 M8 无法「零破坏性」接入——历史变更已丢失。未开启同步时定期截断已超过 30 天的流水。
+--    sync_changelog 从 V1 起即由 projects / rules / task_entries 的 AFTER INSERT/UPDATE/DELETE 触发器写入（以 uuid 为实体标识）：
+--    1) task_entries 的 UPDATE 触发器必须带 WHEN 条件，跳过心跳更新（OLD.is_running=1 AND NEW.is_running=1 且仅 end_at/updated_at 变化），防止每小时写入 120 条心跳噪音；
+--    2) 配合 PRAGMA recursive_triggers = ON，确保 projects 删除引发的 ON DELETE CASCADE 也能记录子项目与规则的删除流水。
+--    未开启同步时定期截断已超过 30 天的流水。
 CREATE TABLE app_metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -361,20 +366,21 @@ CREATE TABLE sync_changelog (
   -- UNIQUE 部分索引：数据库层面保证任意时刻至多一个运行中的计时器
   CREATE UNIQUE INDEX idx_task_entries_single_running ON task_entries(is_running) WHERE is_running = 1;
   ```
-* **区间查询写法**：`(start_at, end_at)` 复合索引只能用上 `start_at` 前缀，因此 `SessionBuffer` 保证 `app_activities` 单行最长 `maxRowSeconds = 900`（超过即切新行），区间重叠查询统一写成
-  `WHERE start_at >= :from - 900 AND start_at < :to AND end_at > :from`，使索引范围有界。
+* **区间查询写法**：
+  * `app_activities` 的 `(start_at, end_at)` 复合索引只能用上 `start_at` 前缀，因此数据库硬约束（§4.2 `CHECK (end_at - start_at <= 900)`）及统一切片写入器保证所有来源的单行均不超过 900 秒，区间重叠查询统一写成 `WHERE start_at >= :from - 900 AND start_at < :to AND end_at > :from`，使索引范围有界。
+  * **注意**：`task_entries` 没有 900 秒上限（用户可能开启数小时的手动计时或跨日记录），查询 `task_entries` **绝不能**套用 `- 900` 裁剪，须以 `WHERE start_at < :to AND end_at > :from` 查询。
 * **内存 LRU 字典缓存**：`TokieHelper` 在内存中维护大小约 2,000 条的 `(app_key -> id)`、`(title -> id)`、`(path -> id)` 映射缓存，避免每次落盘都执行 `SELECT id` 查字典表。
 
 ### 4.4 隐私数据生命周期：字典回收与保留策略
 
-* **字典孤儿回收（`DictionaryGC`）**：`titles` / `paths` 是共享字典，删除或脱敏 `app_activities` 行只会断开引用，**原始字符串仍留在字典表中**。因此以下操作完成后必须在同一后台任务中删除无引用的字典行并执行 `PRAGMA incremental_vacuum`：用户删除活动、`redact_title` 生效、保留期清理、Exclusion 规则追溯生效。
-* **新增 Exclusion 规则的追溯语义**：保存时弹窗让用户选择「仅对今后生效」或「同时应用于历史」（默认后者）。选择后者时，`drop` 删除历史命中行、`redact_title` 将历史命中行的 `title_id` / `path_id` 置 NULL，随后触发 `DictionaryGC`。
+* **字典孤儿回收（`DictionaryGC` 单点串行化）**：`titles` / `paths` 是共享字典，删除或脱敏 `app_activities` 行只会断开引用，**原始字符串仍留在字典表中**。为防止 GUI 删掉字典行后 Helper 内存 LRU 缓存仍持有旧 ID 导致 `FOREIGN KEY constraint failed`，**`DictionaryGC` 必须且仅在 `TokieHelper` 进程内执行**（GUI 完成删除/脱敏/保留期清理后通过 UDS 触发 Helper），在 Helper 中与 `SessionBuffer` 写入串行化：先失效/清理内存 LRU 缓存对应条目，再删除无引用字典行并执行 `PRAGMA incremental_vacuum`。
+* **新增 Exclusion 规则的追溯语义**：保存时弹窗让用户选择「仅对今后生效」或「同时应用于历史」（默认后者）。选择后者时，`drop` 删除历史命中行、`redact_title` 将历史命中行的 `title_id` / `path_id` 置 NULL，随后通过 UDS 触发 Helper 执行 `DictionaryGC`。
 * **保留期**：Settings 提供原始 `app_activities` 保留期（默认永久，可选 90 天 / 1 年）；`task_entries` 不受影响。到期数据按天批量删除并触发 `DictionaryGC`。
 * **静态加密**：数据库不额外加密，依赖 FileVault；诊断包导出时剔除标题、路径、URL。
 
 ### 4.5 时间口径与重叠优先级（报表唯一口径）
 
-* **按日分桶**：以每行 `tz_offset_seconds` 换算为当地日期，跨时区出差时「某天」仍对应用户当时所在地的日历日。
+* **按日分桶与跨午夜裁剪**：以每行 `tz_offset_seconds` 换算为当地日期，跨时区出差时「某天」仍对应用户当时所在地的日历日。任何跨越日界（如 `23:55 ~ 00:05`）或查询窗口边界的活动/任务，在聚合时长前**必须先与目标窗口求交集裁剪**（`[max(start_at, windowStart), min(end_at, windowEnd)]`），避免跨日重复统计。
 * **追踪时长**：`app_activities`（`is_idle = 0`）时间区间的**并集**（Mac 与 iOS 并行使用时不相加，iOS 单独作为设备维度展示）。
 * **记录工时**：`task_entries` 时长之和（运行中计时器以当前时间计）。
 * **项目归属优先级**：某时段被 `task_entries` 覆盖时，以 TaskEntry 的项目为准；未被覆盖的时段以 `app_activities.project_id` 为准。报表「总时长 = 追踪时长 ∪ 记录工时」，同一秒绝不重复计入。时间线、Overview、导出、CLI、MCP 均调用 `ReportQueryService` 的同一实现，保证数字一致。
@@ -388,7 +394,7 @@ CREATE TABLE sync_changelog (
 1. **事件优先、轮询兜底的采样调度**：
    * **系统事件**：监听 `NSWorkspace.didActivateApplicationNotification`、`NSWorkspace.activeSpaceDidChangeNotification`、`NSWorkspace.willSleepNotification`、`NSWorkspace.didWakeNotification`，以及锁屏/解锁分布式通知（`com.apple.screenIsLocked` / `com.apple.screenIsUnlocked`）。
    * **AX 事件（`AXObserverHub`）**：对前台 App 注册 `AXObserver`，订阅 `kAXFocusedWindowChangedNotification` 与 `kAXTitleChangedNotification`（切 Tab、换文档通常会改变窗口标题），前台 App 切换时迁移订阅。
-   * **1Hz 兜底轮询**：`DispatchSourceTimer`（`leeway: .milliseconds(200)`）只读取一次廉价的 AX 窗口标题，用于发现未发出 AX 通知的 App；**仅当 App / 窗口 / 标题发生变化时才进入 L2 / L3 完整提取**。
+   * **1Hz 兜底轮询**：`DispatchSourceTimer`（`leeway: .milliseconds(200)`）只读取一次廉价的 AX 窗口标题，用于发现未发出 AX 通知的 App；**当 App / 窗口 / 标题发生变化时立即触发完整 L2/L3 提取；若前台为受支持浏览器且标题未变，每 5~10 秒执行一次低频 L2 兜底查询**（捕获 SPA `pushState` 路由切换或同标题标签页切换的 URL 变化）。
    * **App Nap 豁免**：LSUIElement 后台进程会被 App Nap 将定时器节流到远低于 1Hz，`leeway` 无法阻止。Helper 启动即持有 `ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Activity tracking")`，休眠/锁屏期间释放、唤醒后重新持有。
    * **防阻塞保护**：所有提取操作在独立的 `TrackingActor` 中按顺序执行；AppleEvent 发送在专用串行线程上进行，不占用主线程（菜单栏 UI）。单帧耗时目标 `< 50ms`，硬上限 `300ms`。
 2. **三层上下文提取管线**：
@@ -400,7 +406,7 @@ CREATE TABLE sync_changelog (
      * **Electron / 自绘 App 限制**：VS Code、Cursor、Slack 等 Electron 应用不暴露 `kAXDocumentAttribute`，只能依赖窗口标题。内置标题解析器（如 VS Code 默认格式 `● file — folder — Visual Studio Code`）提取文件名与工作区名写入 `path`（标记为「推断路径」）；无法解析时只记录标题。
    * **L2：浏览器深度提取（Zero-Extension）**
      * 维护内置浏览器适配器表（`com.apple.Safari`、`com.google.Chrome`、`company.thebrowser.Browser` (Arc)、`com.brave.Browser`、`com.microsoft.edgemac`、`com.vivaldi.Vivaldi`、`org.mozilla.firefox`）。
-     * **Safari & Chromium 系**：不使用 `NSAppleScript`（非线程安全，且无法取消进行中的调用）。改为预先构造 `NSAppleEventDescriptor`（`core/getd` 读取 front window 的 active tab `URL` 与 `name`），通过 `AESendMessage` / `sendEvent(options:timeout:)` 发送并设置 **300ms 硬超时**——Apple Event Manager 等待回复超时后直接返回 `errAETimeout`，调用线程不会被无限挂起。发送前满足三个前置条件：① 目标就是当前前台进程（向未运行的 App 发 AppleEvent 会**启动**它）；② `AEDeterminePermissionToAutomateTarget(..., askUserIfNeeded: false)` 返回已授权（未授权则跳过 L2，在 Settings 标黄，**绝不在采集时弹出授权框**）；③ 窗口或标题自上次 L2 以来发生了变化。Chromium 多开 Profile 时读取窗口或脚本暴露的 Profile 名称。
+     * **Safari & Chromium 系**：不使用 `NSAppleScript`（非线程安全，且无法取消进行中的调用）。改为预先构造 `NSAppleEventDescriptor`（`core/getd` 读取 front window 的 active tab `URL` 与 `name`），通过 `AESendMessage` / `sendEvent(options:timeout:)` 发送并设置 **300ms 硬超时**——Apple Event Manager 等待回复超时后直接返回 `errAETimeout`，调用线程不会被无限挂起。发送前满足三个前置条件：① 目标就是当前前台进程（向未运行的 App 发 AppleEvent 会**启动**它）；② `AEDeterminePermissionToAutomateTarget(..., askUserIfNeeded: false)` 返回已授权（未授权则跳过 L2，在 Settings 标黄，**绝不在采集时弹出授权框**）；③ 窗口或标题自上次 L2 以来发生变化，**或距上次同浏览器 L2 查询已超过 5~10 秒（低频覆盖 SPA 路由与同标题切换）**。Chromium 多开 Profile 时读取窗口或脚本暴露的 Profile 名称。
      * **Firefox**：通过 `AXUIElement` 递归有限深度（如 maxDepth = 6）定位地址栏文本字段（`AXTextField`）提取 URL，并结合窗口标题。**性能风险**：外部 AX 客户端查询会激活 Firefox 内部的无障碍引擎，已知会拖慢浏览器；M0 需实测，默认仅在标题变化时查询，必要时降级为仅记录标题并在 Settings 提供开关。
      * **隐私/无痕模式脱敏（`PrivateWindowDetector`，Fail-Closed）**：各浏览器可用信号不同，按适配器分别实现：
        | 浏览器 | 判定信号 |
@@ -427,18 +433,18 @@ CREATE TABLE sync_changelog (
   1. 若存在 `task_entries.is_running == 1`（手动计时器正在运行），**完全不触发空闲切分与返工弹窗**。
   2. 若 `CallDetector` 判定当前处于活跃语音/视频通话中，**抑制空闲判定**。
   3. **观看视频 / 演示**：无键鼠输入但前台进程持有阻止显示器休眠的电源断言（`IOPMCopyAssertionsByProcess` 中的 `PreventUserIdleDisplaySleep`，视频播放器、浏览器全屏视频、Keynote 放映均会持有）时，抑制空闲判定。
-* **状态恢复流**：进入空闲时暂停写入有效活动（或切出空闲切片）；当用户返回产生输入时，若当前无活跃计时器与通话，由 `TokieHelper` 弹出轻量置顶 `NSPanel`，展示 `start_at ~ end_at`（总时长 X 分钟），提供两个操作：
+* **状态恢复流**：进入空闲时暂停写入有效活动（或切出空闲切片）；当用户返回产生输入时，若当前无活跃计时器与通话，由 `TokieHelper` 弹出轻量置顶 `NSPanel`（须配置 `.nonactivatingPanel` 与 `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]`，防止将全屏 Space 中的用户强行拉回桌面），展示 `start_at ~ end_at`（总时长 X 分钟），提供两个操作：
   * 「记录为任务」：填入任务标题、选择项目，写入 `task_entries (source = 'idle_prompt')`（并可选同步更新对应空闲段 `is_idle`）；
   * 「忽略 / 丢弃」：标记或删除空闲切片，不计入有效工时。
 
 #### 会议与通话检测（`CallDetector`）
-* **多信号融合判定**（主信号为「哪个进程在用麦克风」，其余为辅助与命名）：
+* **多信号融合判定**（主信号为「哪个进程在用麦克风」，其余为辅助与命名，同时严格治理语音输入法/AI 语音对话误报）：
   * **CoreAudio 进程级麦克风占用（主信号，macOS 14.2+，M0 验证）**：通过 `kAudioHardwarePropertyProcessObjectList` 枚举音频进程对象，读取每个进程的 `kAudioProcessPropertyIsRunningInput` 与 `kAudioProcessPropertyPID` / `kAudioProcessPropertyBundleID`，直接得知**哪个进程**正在采集麦克风。更低版本降级为设备级 `kAudioDevicePropertyDeviceIsRunningSomewhere`。**仅读取系统布尔占用标志，绝不请求或打开任何音频采样流**（因此不需要麦克风 TCC 授权）。
-  * **桌面会议客户端**：占用麦克风的进程为 Zoom (`us.zoom.xos`)、Microsoft Teams、FaceTime、Slack、Webex 等已知会议 App 时直接进入 `inCall`；窗口标题（如 `Zoom Meeting`）仅用于命名与日志。
-  * **浏览器网页会议**：L2 只读取前台窗口的活动标签页，看不到后台标签页。因此当占用麦克风的进程是浏览器时，才一次性（并在通话期间每 60s 一次）通过 AppleEvent 枚举该浏览器全部标签页 URL（`URL of every tab of every window`，隐私窗口除外），匹配会议域名（`meet.google.com/`、`app.whereby.com/`、`teams.microsoft.com/`、`zoom.us/wc/`）以确定会议平台名称；未匹配也按「浏览器通话」进入 `inCall`。
+  * **桌面会议客户端（白名单机制）**：仅当占用麦克风的进程属于**已知会议 App 白名单**（Zoom `us.zoom.xos`、Microsoft Teams、FaceTime、Slack、Webex 等，可由用户增删）时直接进入 `inCall`（自动排除 OBS、Voice Memos、Wispr Flow / Superwhisper 等非会议录音与语音输入软件）；窗口标题（如 `Zoom Meeting`）仅用于命名与日志。
+  * **浏览器网页会议**：L2 只读取前台窗口的活动标签页，看不到后台标签页。因此当占用麦克风的进程是浏览器时，才一次性（并在通话期间每 60s 一次）通过 AppleEvent 枚举该浏览器全部标签页 URL（`URL of every tab of every window`，隐私窗口除外），匹配会议域名（`meet.google.com/`、`app.whereby.com/`、`teams.microsoft.com/`、`zoom.us/wc/`）以确定会议平台名称；若未匹配已知会议域名（如 ChatGPT Voice、网页录音测试），默认**不触发**通话提示（Settings 提供可选「仅在同时存在音频输出 `kAudioProcessPropertyIsRunningOutput` 时识别未知网页通话」开关及域名排除表）。
 * **防误触与会后通知闭环**：
   * 通话结束时检查持续时长：`< 60s` 自动忽略；`>= 60s` 通过 `UNUserNotificationCenter` 推送通知（Helper 需在 Onboarding 获得通知授权）：*「检测到 [App] 通话结束（时长 X 分钟），点击记录工时」*。
-  * 点击通知后唤醒小型录入 `NSPanel`，预填精确的通话起止时间，并调用 Helper 内的 `CalendarService` 查询时间重叠的日程事件，自动填入建议标题与项目。
+  * 点击通知后唤醒小型录入 `NSPanel`（同样使用 `.nonactivatingPanel` + `.fullScreenAuxiliary`），预填精确的通话起止时间，并调用 Helper 内的 `CalendarService` 查询时间重叠的日程事件，自动填入建议标题与项目。
 
 ### 5.3 日历与 iOS / iPadOS Screen Time 集成
 
@@ -475,7 +481,7 @@ CREATE TABLE sync_changelog (
   2. 再按 `(priority ASC, id ASC)` 依次评估正常分类规则，采用 **First Match Wins（首个命中即停止）** 策略，将活动关联到对应 `project_id`（支持子项目继承或精确覆盖）。
 * **历史批量重算（`BatchReclassifier`）**：
   * **任何**规则的新增、修改、删除、启停或优先级调整，都可能改变其后所有规则的命中结果（First Match Wins），因此重算对象是**完整规则列表**，而不是「被修改规则命中的行」。
-  * **按上下文元组求值**：`SELECT DISTINCT application_id, title_id, path_id, browser_profile FROM app_activities WHERE is_project_locked = 0`——元组数量通常比行数少 1~2 个数量级。在内存中对每个元组按完整规则列表求出结果 `project_id`，写入临时表 `tmp_tuple_project`，再以一条 `UPDATE ... FROM tmp_tuple_project` 按元组批量回写。
+  * **按上下文元组求值（注意 `NULL` 比较）**：`SELECT DISTINCT application_id, title_id, path_id, browser_profile FROM app_activities WHERE is_project_locked = 0`——元组数量通常比行数少 1~2 个数量级。在内存中对每个元组按完整规则列表求出结果 `project_id`，写入临时表 `tmp_tuple_project`。由于 `title_id`、`path_id`、`browser_profile` 均可为 `NULL`，`UPDATE ... FROM tmp_tuple_project` **必须使用 SQLite 空值安全操作符 `IS` 连接**（`a.title_id IS t.title_id AND a.path_id IS t.path_id AND a.browser_profile IS t.browser_profile`），绝不能使用 `=`（`NULL = NULL` 为 `UNKNOWN` 会静默跳过大部分记录）。
   * **含时间字段的规则**：若规则列表中存在任何时间字段条件，则对「可能命中含时间条件规则」的元组（上下文条件已满足的部分）回退为逐行求值；其余元组仍按元组批量回写。
   * 分批提交（每批 `< 200ms`，见 §4.1），十万行总耗时目标 `< 500ms`；重算期间 Helper 新写入的行由实时规则引擎正常分类，不受影响。
 
@@ -601,12 +607,13 @@ flowchart LR
 
 ### M0：技术验证 Spike（约 1 周）
 在目标 macOS 版本上用一次性原型验证最高风险的未知项，每项产出「可行 / 降级方案 / 放弃」结论并回写本文档：
-1. **Safari 隐私窗口识别**：AX 标题 × AppleEvent 交叉校验的 Fail-Closed 方案在 Safari 普通窗口上的误判率（误判为 Private 的比例需 `< 1%`）。Arc 的 incognito 脚本属性是否可用。
+1. **Safari 隐私窗口识别**：AX 标题 × AppleEvent 交叉校验的 Fail-Closed 方案在 Safari 普通窗口上的误判率（误判为 Private 的比例需 `< 1%`）。需包含「快速连续切页/页面加载中」压测，评估在状态切换时做一次 ~200ms 延迟重检以避免加载瞬态不同步导致的误判。Arc 的 incognito 脚本属性是否可用。
 2. **iOS Screen Time 数据位置**：iPhone 开启跨设备共享后，iOS 使用数据实际落在 `knowledgeC.db` 还是 Biome 流、格式能否稳定解析。结论决定 M7 是否保留该功能。
 3. **AppleEvent 超时行为**：对人为挂起的 Chrome（`kill -STOP`）发送带 300ms 超时的 `AESendMessage`，确认调用线程按时返回、Helper 无卡顿。
 4. **CoreAudio 进程级麦克风归属**：`kAudioHardwarePropertyProcessObjectList` 在 Zoom、Chrome（Meet）、FaceTime 下能否正确报告占用进程。
 5. **Firefox AX 查询的性能影响**：开启地址栏读取前后 Firefox 的 CPU 与页面响应对比。
 6. **App Nap 豁免**：持有 `beginActivity` 后 Helper 1Hz 定时器在长时间后台下的实际频率。
+7. **`SMAppService.agent` 与通知/品牌表现**：实测以 LaunchAgent 启动内嵌 `TokieHelper.app`（配置 `AssociatedBundleIdentifiers`）时，`UNUserNotificationCenter` 授权弹窗、点击通知回调与系统设置 Login Items 展示是否正常。
 
 ### M1：采集内核、双进程骨架与本地数据库（约 2 周）
 * **核心任务**：搭建 Monorepo、`TokieCore` 与 `TokieTracking`；完成 `TokieHelper` LaunchAgent（`SMAppService.agent` + KeepAlive）注册、App Nap 豁免与 UDS（`0600` + `getpeereid`）/ Darwin IPC；实现 `SchemaVersionGate` 与由 Helper 执行的迁移；实现 `AXObserver` 事件 + 1Hz 兜底、L1 `AXUIElement`（带 300ms 超时）、L2 `AESendMessage`（300ms 硬超时，不在采集时弹授权框）、`PrivateWindowDetector`（Fail-Closed）、L3 `CGWindow` 兜底；落地 `SessionBuffer`（30s upsert、900s 切行）与 `tokie.sqlite`（WAL）；Onboarding 中按 §2.4 引导授权。
@@ -671,15 +678,15 @@ flowchart LR
 
 1. **核心单元测试（`TokieCoreTests`）**：
    * `RuleEngineTests`：覆盖正则、AND/OR 嵌套、First Match Wins 顺序、Global Exclusions 优先级、手动锁定保护（`is_project_locked = 1`）、`weekday` / `timeOfDay` 按行时区求值。
-   * `BatchReclassifierTests`：随机生成规则列表与活动集，断言「元组批量回写」结果与「逐行朴素求值」逐行一致（属性测试）；覆盖仅调整优先级的场景。
+   * `BatchReclassifierTests`：随机生成规则列表与活动集（**重点包含 `title_id`、`path_id`、`browser_profile` 为 `NULL` 的记录**），断言「元组批量回写」结果与「逐行朴素求值」逐行一致（属性测试）；覆盖仅调整优先级的场景。
    * `BlockClustererTests`：构造含短噪声与短暂打断的模拟时间序列，验证会话合并边界与 `minBlockSeconds` 阈值。
-   * `ReportQueryTests`：TaskEntry 与活动重叠、跨时区、DST 切换日、运行中计时器的时长口径。
+   * `ReportQueryTests`：TaskEntry 与活动重叠、**跨午夜单行区间裁剪**、跨时区、DST 切换日、运行中计时器的时长口径。
    * `ProductivityTests` & `PromptRedactorTests`：验证加权公式边界（零时长、未分类默认排除 / 中性计入）、敏感 Query / Fragment 参数剥离、被排除与 `"Private"` 活动不进入 Prompt。
 2. **数据库与集成测试**：
    * SQLite 迁移回归测试（从 V1 到最新 Schema 的全量升级路径）。
-   * **Schema 约束测试**：非法 `exclusion_action`（如 `'foo'`）、「半排除半分类」规则、第二个 `is_running = 1` 计时器的插入必须失败。
+   * **Schema 约束与触发器测试**：非法 `exclusion_action`（如 `'foo'`）、「半排除半分类」规则、第二个 `is_running = 1` 计时器、超过 900 秒的 `app_activities` 行、以及 `end_at < start_at` 的 `task_entries` 插入必须失败；`task_entries` 每 30s 心跳更新**不得**写入 `sync_changelog`；开启 `recursive_triggers = ON` 后删除父 `project` 引发级联删除时，子项目与关联 `rules` 的删除流水必须正确写入 `sync_changelog`。
    * **版本门禁测试**：库版本高于二进制版本时以只读模式打开且任何写入被拒绝。
-   * **字典回收测试**：删除 / 脱敏 / 保留期清理后，`titles` / `paths` 中不残留无引用字符串。
+   * **字典回收测试**：删除 / 脱敏 / 保留期清理后，`titles` / `paths` 中不残留无引用字符串；且触发 `DictionaryGC` 清理旧字典行后，Helper 内存 LRU 缓存已失效并可正常重新写入同标题活动，无外键冲突。
    * **Mock `knowledgeC.db` 测试**：在测试夹具中构造精简版 CoreDuet SQLite 表（含 WAL 文件），验证拷贝后只读打开、跨设备过滤、CoreData 纪元时间戳转换与 Schema 缺失时的优雅降级。
    * **`PrivateWindowDetectorTests`（`TokieTrackingTests`）**：以注入的 AX / AppleEvent 结果覆盖每个浏览器的信号缺失、超时、结果不一致场景，断言全部输出 `"Private"`。
    * **控制通道与 MCP 安全测试**：其他 UID 连接 Socket 被拒；HTTP MCP 缺 Token、错误 `Host`、带 `Origin` 的请求被拒。
@@ -696,10 +703,10 @@ Xcode Archive (Release, Developer ID Application, Hardened Runtime)
    ├──▶ 校验 Entitlements (无 App Sandbox; TokieHelper 保留 com.apple.security.automation.apple-events)
    ├──▶ 校验 TokieHelper Info.plist 的 UsageDescription
    │      (NSAppleEventsUsageDescription / NSCalendarsFullAccessUsageDescription)
-   ├──▶ 嵌套签名顺序: tokie CLI → TokieHelper.app → Tokie.app (均为 Developer ID + Hardened Runtime)
+   ├──▶ 嵌套签名顺序: tokie CLI → TokieHelper.app → Tokie.app (均为固定 Developer ID + 稳定 Designated Requirement + Hardened Runtime，确保 Sparkle 更新后 TCC 授权不失效)
    ├──▶ xcrun notarytool submit --wait (Apple 公证) & xcrun stapler staple
-   ├──▶ 打包 DMG (Tokie.app 内嵌 Contents/Library/LaunchAgents/com.tokie.helper.plist、TokieHelper.app 与 tokie CLI)
+   ├──▶ 打包 DMG (Tokie.app 内嵌 Contents/Library/LaunchAgents/com.tokie.helper.plist [含 AssociatedBundleIdentifiers]、TokieHelper.app 与 tokie CLI)
    └──▶ Sparkle generate_appcast 生成 EdDSA 签名与 appcast.xml 发布更新
 ```
 
-**更新后 Helper 切换**：Sparkle 替换 Bundle 后，`Tokie.app` 通过 UDS 通知旧 Helper Flush 并以非零状态退出，由 LaunchAgent 拉起新 Helper 执行迁移（详见 §4.1）。发布前必须在「旧版本运行中 → 升级」场景下演练一次。
+**更新后 Helper 切换**：Sparkle `updaterWillRelaunchApplication` 时，通过 UDS 通知旧 Helper Flush 并以 **status 0 正常退出**（避免新包尚未替换前被 `KeepAlive` 拉起旧版本）；新 `Tokie.app` 启动后调用 `SMAppService.agent.register()`（若 UDS 未连通则拉起新 Helper），由新 Helper 执行迁移（详见 §4.1）。发布前必须在「旧版本运行中 → 升级」场景下演练一次。
