@@ -11,10 +11,10 @@ protocol StatusItemActions: AnyObject {
     func quitHelper()
 }
 
-/// `NSStatusItem` with a filled icon while tracking and a hollow one (plus "Paused") while paused (§6.2).
+/// `NSStatusItem` with a filled icon while tracking and a hollow one while paused (§6.2).
 @MainActor
 final class StatusItemController: NSObject {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let popover = NSPopover()
     let model: HelperModel
     weak var actions: StatusItemActions?
@@ -36,7 +36,7 @@ final class StatusItemController: NSObject {
         if let button = item.button {
             button.target = self
             button.action = #selector(toggle)
-            button.imagePosition = .imageLeading
+            button.imagePosition = .imageOnly
         }
         update()
         model.objectWillChange.sink { [weak self] in
@@ -57,12 +57,8 @@ final class StatusItemController: NSObject {
     func update() {
         guard let button = item.button else { return }
         button.image = Self.icon(paused: model.paused)
-        if model.paused {
-            button.title = " Paused"
-            button.font = .systemFont(ofSize: 12)
-        } else {
-            button.title = ""
-        }
+        button.toolTip = model.paused ? "Tokie — Paused" : "Tokie"
+        button.setAccessibilityLabel(model.paused ? "Tokie, paused" : "Tokie")
     }
 
     static func icon(paused: Bool) -> NSImage {
