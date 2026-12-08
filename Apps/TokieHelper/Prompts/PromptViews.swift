@@ -9,7 +9,6 @@ struct IdlePromptView: View {
     let tree: ProjectTree
     let onResult: (PromptResult) -> Void
 
-    @State private var title = ""
     @State private var projectId: Int64?
     @State private var done: String?
 
@@ -33,15 +32,12 @@ struct IdlePromptView: View {
                     Text("Welcome back. You were away \(minutes) min.").font(.system(size: 16, weight: .bold))
                     Text("\(TimeFormat.clock(start)) – \(TimeFormat.clock(end))").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.muted)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("What were you doing?").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink3)
-                    TextField("e.g. Whiteboard session", text: $title).textFieldStyle(.roundedBorder)
-                }
+                Text("Which project was it for?").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink3)
                 ProjectChips(tree: tree, selection: $projectId)
                 HStack(spacing: 8) {
                     Button("Log as time entry") {
                         let billable = projectId.flatMap { tree.byId[$0]?.isBillable } ?? false
-                        onResult(.log(title: title, projectId: projectId, billing: billable ? .unbilled : .nonBillable))
+                        onResult(.log(title: "Away from Mac", projectId: projectId, billing: billable ? .unbilled : .nonBillable))
                         done = "Logged \(minutes) min to \(tree.displayName(projectId))."
                     }
                     .buttonStyle(PrimaryButtonStyle())
@@ -51,7 +47,7 @@ struct IdlePromptView: View {
                     }
                     .buttonStyle(SecondaryButtonStyle())
                 }
-                Text("Shown over full-screen apps without switching Spaces. Never shown while a timer or call is running.")
+                Text("Shown over full-screen apps without switching Spaces. Never shown during calls.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -68,12 +64,13 @@ struct CallPromptView: View {
     let tree: ProjectTree
     let onResult: (PromptResult) -> Void
 
-    @State private var title = ""
     @State private var projectId: Int64?
     @State private var billing: BillingStatus = .nonBillable
     @State private var done: String?
 
     var minutes: Int { Int((call.end.timeIntervalSince(call.start) / 60).rounded()) }
+    /// Entry title: the matched calendar event, else the call app.
+    var title: String { event?.title ?? "\(call.appName) call" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -100,10 +97,6 @@ struct CallPromptView: View {
                     .font(.system(size: 12)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.accentBg))
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Title").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink3)
-                    TextField("Call", text: $title).textFieldStyle(.roundedBorder)
-                }
                 HStack(spacing: 12) {
                     Picker("Project", selection: $projectId) {
                         Text("Uncategorized").tag(Int64?.none)
@@ -119,7 +112,7 @@ struct CallPromptView: View {
                 HStack(spacing: 8) {
                     Button("Save time entry") {
                         onResult(.log(title: title, projectId: projectId, billing: billing))
-                        done = "Saved “\(title.ifEmpty("\(call.appName) call"))” · \(minutes) min."
+                        done = "Saved “\(title)” · \(minutes) min."
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     Button("Not a work call") {
@@ -134,7 +127,6 @@ struct CallPromptView: View {
         .frame(width: 440)
         .background(Theme.canvas)
         .onAppear {
-            title = event?.title ?? "\(call.appName) call"
             if let meet = tree.projects.first(where: { $0.title == "Meetings" }) { projectId = meet.id }
         }
         .onChange(of: projectId) { _, new in

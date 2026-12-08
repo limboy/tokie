@@ -60,12 +60,10 @@ func openStore(writable: Bool) -> TokieStore {
 let usage = """
 usage: tokie <command> [options]
 
-  status                         Tracking state, current activity and running timer
+  status                         Tracking state, current activity and today's totals
   summary [--today|--week|--date YYYY-MM-DD|--from D --to D|--days N]
                                  Totals, productivity score and time per project
   export --format csv|json|markdown [range options] [--activities] [--strip-titles] [--no-group] [-o FILE]
-  start "title" [--project NAME] Start a timer (stops the running one)
-  stop                           Stop the running timer
   projects                       List the project tree
   pause [MINUTES] | resume       Pause or resume automatic tracking (needs TokieHelper)
   mcp                            Run the local MCP server over stdio
@@ -90,11 +88,6 @@ case "status":
         }
     } else {
         print("TokieHelper is not running")
-    }
-    if let e = try? store.runningEntry() {
-        print("Timer: \(e.title) \(DurationFormat.clock(Date().unix - e.startAt))")
-    } else {
-        print("Timer: not running")
     }
     if let r = try? ReportQueryService(store: store).report(DayRange.day(containing: Date())) {
         print("\(DurationFormat.compact(r.totalSeconds)) tracked · \(DurationFormat.compact(r.loggedSeconds)) logged · score \(r.productivityScore.map(String.init) ?? "–")")
@@ -138,31 +131,6 @@ case "export":
     } else {
         print(text, terminator: "")
     }
-
-case "start":
-    let store = openStore(writable: true)
-    let title = cli.positional.first ?? "Untitled"
-    var projectId: Int64?
-    if let name = cli.option("project", short: "p") {
-        guard let p = try? store.projectByName(name) else { fail("no project named “\(name)”") }
-        projectId = p.id
-    }
-    do {
-        let e = try store.startTimer(title: title, projectId: projectId)
-        DarwinNotifier.post(.timerChanged)
-        print("Started “\(e.title)”" + (projectId != nil ? " · \((try? store.projectTree())?.displayName(projectId) ?? "")" : ""))
-    } catch { fail(error.localizedDescription) }
-
-case "stop":
-    let store = openStore(writable: true)
-    do {
-        if let e = try store.stopTimer() {
-            DarwinNotifier.post(.timerChanged)
-            print("Stopped “\(e.title)” · \(DurationFormat.compact(e.endAt - e.startAt))")
-        } else {
-            print("No timer is running")
-        }
-    } catch { fail(error.localizedDescription) }
 
 case "projects":
     let store = openStore(writable: false)

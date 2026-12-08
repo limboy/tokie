@@ -83,7 +83,7 @@ public enum SampleData {
         try store.save(TaskEntry(deviceId: device, startAt: at("09:20"), endAt: at("11:30"),
                                  title: "Collector: AX observer + session buffer",
                                  notes: "Wired AXObserverHub to focused-window and title-change notifications; 30s upsert flush with 900s slicing.",
-                                 projectId: pid("Engineering"), billingStatus: .nonBillable, source: .manualTimer))
+                                 projectId: pid("Engineering"), billingStatus: .nonBillable, source: .suggestedBlock))
         try store.save(TaskEntry(deviceId: device, startAt: at("11:30"), endAt: at("12:00"), title: "Acme weekly sync",
                                  notes: "Logged from the post-call prompt; title taken from the overlapping calendar event.",
                                  projectId: pid("Meetings"), billingStatus: .unbilled, source: .callPrompt))
@@ -94,7 +94,7 @@ public enum SampleData {
             try store.save(TaskEntry(deviceId: device, startAt: at("09:30", d), endAt: at("11:45", d),
                                      title: ["BlockClusterer gap tolerance", "Rule engine edge cases", "Report query service",
                                              "Timeline canvas zoom", "Settings permissions board", "Menu bar popover"][offset - 1],
-                                     projectId: pid("Engineering"), billingStatus: .nonBillable, source: .manualTimer))
+                                     projectId: pid("Engineering"), billingStatus: .nonBillable, source: .suggestedBlock))
             try store.save(TaskEntry(deviceId: device, startAt: at("13:10", d), endAt: at("14:40", d),
                                      title: offset % 2 == 0 ? "Acme dashboard v3: wireframes" : "Acme support: export bug ACME-209",
                                      projectId: pid("Dashboard v3"), billingStatus: offset > 3 ? .billed : .unbilled, source: .manualEntry))

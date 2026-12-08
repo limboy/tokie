@@ -98,7 +98,7 @@ final class ReviewModel: ObservableObject {
 
     private func tick() {
         now = Date()
-        if let app, app.running != nil || days.contains(where: { $0.start <= now && now < $0.end }) {
+        if let app, days.contains(where: { $0.start <= now && now < $0.end }) {
             reloadLocal(app)
         }
     }
@@ -241,15 +241,6 @@ final class ReviewModel: ObservableObject {
 
     func saveEntry(_ e: TaskEntry) {
         app?.write { _ = try $0.save(e) }
-    }
-
-    func createEntry(start: Double, end: Double) {
-        guard let app, end - start >= 60 else { return }
-        let created = app.write { store -> TaskEntry in
-            try store.save(TaskEntry(deviceId: try store.currentDeviceId(), startAt: start, endAt: end,
-                                     title: "New entry", billingStatus: .nonBillable, source: .manualEntry))
-        }
-        if let id = created?.id { selection = .entry(id) }
     }
 
     func deleteEntry(_ id: Int64) {

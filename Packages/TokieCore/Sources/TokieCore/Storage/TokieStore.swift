@@ -183,10 +183,6 @@ public struct TokieStore: Sendable {
         try db.read { try TaskEntry.fetchOne($0, key: id) }
     }
 
-    public func runningEntry() throws -> TaskEntry? {
-        try db.read { try TaskEntry.filter(Column("is_running") == 1).fetchOne($0) }
-    }
-
     @discardableResult
     public func save(_ entry: TaskEntry) throws -> TaskEntry {
         var e = entry
@@ -201,39 +197,13 @@ public struct TokieStore: Sendable {
         _ = try db.write { try TaskEntry.deleteOne($0, key: id) }
     }
 
-    /// Starts a timer, stopping any running one first (at most one runs, enforced by a unique index).
+    /// Tokie no longer has manual timers. Rows left running by older builds are closed
+    /// at their last heartbeat so they stop growing. Returns the number of rows closed.
     @discardableResult
-    public func startTimer(title: String, projectId: Int64?, source: EntrySource = .manualTimer, at now: Date = Date()) throws -> TaskEntry {
-        let device = try currentDeviceId()
-        let tree = try projectTree()
-        let billable = projectId.flatMap { tree.byId[$0]?.isBillable } ?? false
-        return try db.write { db in
-            try db.execute(sql: "UPDATE task_entries SET is_running = 0, end_at = MAX(end_at, ?), updated_at = ? WHERE is_running = 1",
-                           arguments: [now.unix, now.unix])
-            var e = TaskEntry(deviceId: device, startAt: now.unix, endAt: now.unix,
-                              title: title.isEmpty ? "Untitled" : title, projectId: projectId,
-                              billingStatus: billable ? .unbilled : .nonBillable, source: source, isRunning: true)
-            try e.insert(db)
-            return e
-        }
-    }
-
-    @discardableResult
-    public func stopTimer(at now: Date = Date()) throws -> TaskEntry? {
+    public func closeLegacyRunningEntries() throws -> Int {
         try db.write { db in
-            guard var e = try TaskEntry.filter(Column("is_running") == 1).fetchOne(db) else { return nil }
-            e.isRunning = false
-            e.endAt = max(e.startAt, now.unix)
-            e.updatedAt = now.unix
-            try e.update(db)
-            return e
-        }
-    }
-
-    /// Heartbeat for a running timer: only `end_at` moves (no changelog row).
-    public func heartbeatRunningTimer(at now: Date = Date()) throws {
-        try db.write { db in
-            try db.execute(sql: "UPDATE task_entries SET end_at = ?, updated_at = ? WHERE is_running = 1", arguments: [now.unix, now.unix])
+            try db.execute(sql: "UPDATE task_entries SET is_running = 0, updated_at = ? WHERE is_running = 1", arguments: [Date().unix])
+            return db.changesCount
         }
     }
 

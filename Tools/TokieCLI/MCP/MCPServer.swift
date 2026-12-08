@@ -70,7 +70,7 @@ final class MCPServer {
 
     nonisolated(unsafe) static let dateProp: [String: Any] = ["type": "string", "description": "Local date, YYYY-MM-DD. Defaults to today."]
     nonisolated(unsafe) static let tools: [[String: Any]] = [
-        ["name": "get_current_status", "description": "Current tracking state, foreground activity and running timer.",
+        ["name": "get_current_status", "description": "Current tracking state and foreground activity.",
          "inputSchema": schema([:]), "annotations": ["readOnlyHint": true]],
         ["name": "get_activity_hierarchy", "description": "Time per project, then per app, then per title/domain, for a date range.",
          "inputSchema": schema(["from": dateProp, "to": dateProp]), "annotations": ["readOnlyHint": true]],
@@ -99,9 +99,6 @@ final class MCPServer {
                                 "billing_status": ["type": "string", "enum": ["unbilled", "billed", "non_billable"]]], required: ["id"])],
         ["name": "delete_time_entry", "description": "Delete a time entry.",
          "inputSchema": schema(["id": ["type": "integer"]], required: ["id"]), "annotations": ["destructiveHint": true]],
-        ["name": "start_timer", "description": "Start a timer, stopping any running one.",
-         "inputSchema": schema(["title": ["type": "string"], "project_id": ["type": "integer"]], required: ["title"])],
-        ["name": "stop_timer", "description": "Stop the running timer.", "inputSchema": schema([:])],
     ]
 
     func range(_ args: [String: Any]) -> DayRange {
@@ -147,7 +144,6 @@ final class MCPServer {
                        "current_app": s.currentApp as Any, "current_title": s.currentTitle as Any,
                        "current_project": tree.path(s.currentProjectId)]
             }
-            out["timer"] = (try store.runningEntry()).map { entryJSON($0, tree) } as Any
             return out
 
         case "get_activity_hierarchy":
@@ -270,16 +266,6 @@ final class MCPServer {
             try store.deleteEntry(id)
             DarwinNotifier.post(.dataChanged)
             return ["deleted": id]
-
-        case "start_timer":
-            let e = try store.startTimer(title: a["title"] as? String ?? "Untitled", projectId: int64("project_id"), source: .mcp)
-            DarwinNotifier.post(.timerChanged)
-            return entryJSON(e, tree)
-
-        case "stop_timer":
-            guard let e = try store.stopTimer() else { return ["stopped": false] }
-            DarwinNotifier.post(.timerChanged)
-            return entryJSON(e, tree)
 
         default:
             throw ToolError("Unknown tool \(name)")

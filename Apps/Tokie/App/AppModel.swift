@@ -60,7 +60,6 @@ final class AppModel: ObservableObject {
     @Published var reviewDay = Calendar.current.startOfDay(for: Date())
     @Published var tree = ProjectTree([])
     @Published var todayByProject: [Int64?: Double] = [:]
-    @Published var running: TaskEntry?
     @Published var helper: HelperStatus?
     @Published var helperError: String?
     @Published var alert: AppAlert?
@@ -86,7 +85,7 @@ final class AppModel: ObservableObject {
             return
         }
         reload()
-        observer = DarwinNotifier.Observer([.dataChanged, .rulesChanged, .timerChanged, .settingsChanged, .trackingStateChanged]) { [weak self] name in
+        observer = DarwinNotifier.Observer([.dataChanged, .rulesChanged, .settingsChanged, .trackingStateChanged]) { [weak self] name in
             Task { @MainActor in
                 guard let self else { return }
                 if name == .trackingStateChanged { self.refreshHelper() } else { self.reload() }
@@ -105,7 +104,6 @@ final class AppModel: ObservableObject {
     func reload() {
         guard let store else { return }
         tree = (try? store.projectTree()) ?? ProjectTree([])
-        running = try? store.runningEntry()
         settings = store.settings()
         if let r = try? ReportQueryService(store: store).report(DayRange.day(containing: Date())) {
             todayByProject = r.byProject
@@ -145,17 +143,6 @@ final class AppModel: ObservableObject {
         write(.settingsChanged) { try $0.saveSettings(s) }
     }
 
-    // MARK: Timer
-
-    func startTimer(title: String, projectId: Int64?) {
-        let t = title.trimmingCharacters(in: .whitespaces)
-        write(.timerChanged) { try $0.startTimer(title: t.isEmpty ? "Untitled" : t, projectId: projectId) }
-    }
-
-    func stopTimer() {
-        write(.timerChanged) { try $0.stopTimer() }
-    }
-
     // MARK: Helper control
 
     func helperCall(_ cmd: String, _ args: [String: String] = [:]) {
@@ -171,7 +158,7 @@ final class AppModel: ObservableObject {
 
     // MARK: URL scheme
 
-    /// tokie://open?view=review · tokie://start-timer?title=…&project=… · tokie://stop-timer · tokie://pause?minutes=30 · tokie://resume
+    /// tokie://open?view=review · tokie://pause?minutes=30 · tokie://resume
     func handle(url: URL) {
         guard url.scheme == "tokie" else { return }
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -181,11 +168,6 @@ final class AppModel: ObservableObject {
         case "open":
             if let v = q["view"], let s = Screen(rawValue: v) { screen = s }
             if let d = q["date"], let day = TimeFormat.parseISODay(d) { reviewDay = day }
-        case "start-timer":
-            let pid = q["project"].flatMap { name in try? store.projectByName(name)?.id }
-            startTimer(title: q["title"] ?? "", projectId: pid)
-        case "stop-timer":
-            stopTimer()
         case "pause":
             helperCall("pause", q["minutes"].map { ["minutes": $0] } ?? [:])
         case "resume":

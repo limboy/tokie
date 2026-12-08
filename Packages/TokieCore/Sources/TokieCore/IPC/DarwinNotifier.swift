@@ -9,8 +9,6 @@ public enum DarwinNotifier {
         case rulesChanged = "com.tokie.rules-changed"
         /// Settings changed in `app_metadata`.
         case settingsChanged = "com.tokie.settings-changed"
-        /// Timer started or stopped.
-        case timerChanged = "com.tokie.timer-changed"
         /// Tracking paused or resumed.
         case trackingStateChanged = "com.tokie.tracking-state-changed"
     }

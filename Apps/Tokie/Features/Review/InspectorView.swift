@@ -63,7 +63,6 @@ struct InspectorHeader: View {
     let title: String
     let start: Double
     let end: Double
-    var isRunning = false
     @Binding var projectId: Int64?
     var projectEditable = true
 
@@ -71,7 +70,7 @@ struct InspectorHeader: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionLabel(kind)
             Text(title).font(.system(size: 16, weight: .bold)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-            Text("\(TimeFormat.clock(Date(unix: start))) – \(isRunning ? "now" : TimeFormat.clock(Date(unix: end))) · \(DurationFormat.compact(end - start))")
+            Text("\(TimeFormat.clock(Date(unix: start))) – \(TimeFormat.clock(Date(unix: end))) · \(DurationFormat.compact(end - start))")
                 .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
             if projectEditable {
                 ProjectPickerChip(selection: $projectId).padding(.top, 4)
@@ -250,8 +249,6 @@ struct EntryInspector: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
     let entry: TaskEntry
-    @State private var title = ""
-    @State private var notes = ""
     @State private var confirmDelete = false
 
     var body: some View {
@@ -264,21 +261,11 @@ struct EntryInspector: View {
             vm.saveEntry(e)
         })
         VStack(alignment: .leading, spacing: 14) {
-            InspectorHeader(kind: entry.isRunning ? "Time entry · running" : "Time entry", title: entry.title,
-                            start: entry.startAt, end: entry.effectiveEnd(now: vm.now.unix), isRunning: entry.isRunning,
-                            projectId: pid)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Title").font(.system(size: 11)).foregroundStyle(Theme.muted)
-                TextField("Title", text: $title).textFieldStyle(.roundedBorder)
-                    .onSubmit(saveText)
-                Text("Notes").font(.system(size: 11)).foregroundStyle(Theme.muted).padding(.top, 4)
-                TextEditor(text: $notes)
-                    .font(.system(size: 12))
-                    .frame(minHeight: 70)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.canvas))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.border2))
+            InspectorHeader(kind: "Time entry", title: entry.title,
+                            start: entry.startAt, end: entry.effectiveEnd(now: vm.now.unix), projectId: pid)
+            if let notes = entry.notes, !notes.isEmpty {
+                Text(notes).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
@@ -298,12 +285,6 @@ struct EntryInspector: View {
             }
             .font(.system(size: 12))
             HStack(spacing: 8) {
-                if title != entry.title || notes != (entry.notes ?? "") {
-                    Button("Save", action: saveText).buttonStyle(PrimaryButtonStyle(height: 30))
-                }
-                if entry.isRunning {
-                    Button("Stop timer") { app.stopTimer() }.buttonStyle(SecondaryButtonStyle(height: 30))
-                }
                 Spacer()
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
                     .buttonStyle(SecondaryButtonStyle(height: 30))
@@ -312,18 +293,9 @@ struct EntryInspector: View {
             Text("Drag the top or bottom edge of the entry on the timeline to change its time.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted)
         }
-        .onAppear { title = entry.title; notes = entry.notes ?? "" }
-        .onChange(of: entry) { _, e in title = e.title; notes = e.notes ?? "" }
         .confirmationDialog("Delete “\(entry.title)”?", isPresented: $confirmDelete) {
             Button("Delete entry", role: .destructive) { if let id = entry.id { vm.deleteEntry(id) } }
         } message: { Text("The underlying Mac activity is kept.") }
-    }
-
-    private func saveText() {
-        var e = entry
-        e.title = title.trimmingCharacters(in: .whitespaces).isEmpty ? entry.title : title
-        e.notes = notes.isEmpty ? nil : notes
-        vm.saveEntry(e)
     }
 }
 

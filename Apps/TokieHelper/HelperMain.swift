@@ -57,7 +57,11 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
         panels = PanelController(store: store, calendar: calendar)
         statusController = StatusItemController(model: model, actions: self)
 
-        if !db.isReadOnly { collector.start() }
+        if !db.isReadOnly {
+            // Manual timers were removed; close any entry an older build left running.
+            if (try? store.closeLegacyRunningEntries()) ?? 0 > 0 { DarwinNotifier.post(.dataChanged) }
+            collector.start()
+        }
 
         server = ControlSocketServer { [weak self] req in
             guard let self else { return .failure("Helper shutting down") }
@@ -65,7 +69,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
         }
         do { try server.start() } catch { NSLog("TokieHelper: control socket failed: \(error)") }
 
-        darwinObserver = DarwinNotifier.Observer([.rulesChanged, .settingsChanged, .timerChanged, .dataChanged]) { [weak self] name in
+        darwinObserver = DarwinNotifier.Observer([.rulesChanged, .settingsChanged, .dataChanged]) { [weak self] name in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch name {
@@ -224,26 +228,12 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
         }
     }
 
-    nonisolated func collectorTimerGap(entry: TaskEntry, lastHeartbeat: Date) {
-        MainActor.assumeIsolated {
-            let content = UNMutableNotificationContent()
-            content.title = "Timer stopped at \(TimeFormat.clock(lastHeartbeat))"
-            content.body = "“\(entry.title)” was paused while your Mac was asleep or off. Choose Continue to count the gap."
-            content.categoryIdentifier = "timer-gap"
-            content.userInfo = ["entry": entry.id ?? 0]
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
-            model.refresh(full: true)
-        }
-    }
-
     // MARK: Notifications
 
     private func registerNotificationCategories() {
         let log = UNNotificationAction(identifier: "log", title: "Log time", options: [.foreground])
         let call = UNNotificationCategory(identifier: "call", actions: [log], intentIdentifiers: [])
-        let cont = UNNotificationAction(identifier: "continue", title: "Continue and count the gap", options: [])
-        let gap = UNNotificationCategory(identifier: "timer-gap", actions: [cont], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([call, gap])
+        UNUserNotificationCenter.current().setNotificationCategories([call])
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -256,15 +246,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, ActivityCollecto
         let action = response.actionIdentifier
         let app = info["app"] as? String, bundle = info["bundle"] as? String
         let start = info["start"] as? Double, end = info["end"] as? Double
-        let entryId = (info["entry"] as? NSNumber)?.int64Value
         await MainActor.run {
             if category == "call", let app, let bundle, let start, let end, action != UNNotificationDismissActionIdentifier {
                 panels.showCall(.init(appName: app, bundleId: bundle, start: Date(unix: start), end: Date(unix: end)))
-            } else if category == "timer-gap", action == "continue", let entryId, var e = try? store.entry(id: entryId), (try? store.runningEntry()) == nil {
-                e.isRunning = true
-                e.endAt = Date().unix
-                _ = try? store.save(e)
-                DarwinNotifier.post(.timerChanged)
             }
         }
     }

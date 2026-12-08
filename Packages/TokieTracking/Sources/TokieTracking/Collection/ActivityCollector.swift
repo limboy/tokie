@@ -5,11 +5,10 @@ import TokieCore
 public protocol ActivityCollectorDelegate: AnyObject {
     func collectorIdleReturned(start: Date, end: Date)
     func collectorCallEnded(_ call: CallDetector.Call)
-    func collectorTimerGap(entry: TaskEntry, lastHeartbeat: Date)
 }
 
 /// The helper's sampling loop (§5.1): system events + 1 Hz fallback tick on a private serial queue,
-/// three-layer extraction, idle and call state machines, recorder flushes and timer heartbeats.
+/// three-layer extraction, idle and call state machines, and recorder flushes.
 public final class ActivityCollector: @unchecked Sendable {
     public weak var delegate: ActivityCollectorDelegate?
 
@@ -26,7 +25,6 @@ public final class ActivityCollector: @unchecked Sendable {
     private var lastBrowserQuery: [String: Date] = [:]
     private var lastTab: [String: BrowserExtractor.TabInfo] = [:]
     private var lastAXTitle: [pid_t: String?] = [:]
-    private var lastHeartbeat = Date.distantPast
     private var lastCallTick = Date.distantPast
     private var screenLocked = false
     private var asleep = false
@@ -74,7 +72,6 @@ public final class ActivityCollector: @unchecked Sendable {
             self?.queue.async { self?.screenLocked = false }
         })
 
-        queue.async { self.checkRunningTimerGap() }
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 1, repeating: .seconds(1), leeway: .milliseconds(200))
         t.setEventHandler { [weak self] in self?.tick() }
@@ -114,7 +111,6 @@ public final class ActivityCollector: @unchecked Sendable {
         asleep = false
         idle.reset()
         holdActivityAssertion(true)
-        checkRunningTimerGap()
     }
 
     // MARK: Control
@@ -165,13 +161,8 @@ public final class ActivityCollector: @unchecked Sendable {
             lock.withLock { _paused = false; _pausedUntil = nil }
             DarwinNotifier.post(.trackingStateChanged)
         }
-        if now.timeIntervalSince(lastHeartbeat) >= 30 {
-            lastHeartbeat = now
-            try store.heartbeatRunningTimer(at: now)
-        }
 
         let front = NSWorkspace.shared.frontmostApplication
-        let timerRunning = (try? store.runningEntry()) != nil
 
         // Calls (every 2 s).
         if settings.detectCalls, now.timeIntervalSince(lastCallTick) >= 2 {
@@ -182,11 +173,11 @@ public final class ActivityCollector: @unchecked Sendable {
         }
 
         // Idle.
-        switch idle.tick(now: now, suppressed: timerRunning || calls.inCall, frontPid: front?.processIdentifier) {
+        switch idle.tick(now: now, suppressed: calls.inCall, frontPid: front?.processIdentifier) {
         case let .becameIdle(since):
             try recorder.truncate(at: since)
         case let .returned(period):
-            if period.end.timeIntervalSince(period.start) >= idle.thresholdSeconds, !timerRunning, !calls.inCall {
+            if period.end.timeIntervalSince(period.start) >= idle.thresholdSeconds, !calls.inCall {
                 DispatchQueue.main.async { self.delegate?.collectorIdleReturned(start: period.start, end: period.end) }
             }
         case .none:
@@ -270,22 +261,5 @@ public final class ActivityCollector: @unchecked Sendable {
 
         return ActivitySample(appKey: key, bundleId: bundle, executablePath: exec, appName: name,
                               title: title, path: path, browserProfile: profile)
-    }
-
-    // MARK: Timer recovery
-
-    /// A running timer whose heartbeat stopped more than 120 s ago is frozen at the last heartbeat (§4.2).
-    private func checkRunningTimerGap() {
-        guard var entry = try? store.runningEntry() else { return }
-        let gap = Date().unix - entry.endAt
-        guard gap > 120 else {
-            try? store.heartbeatRunningTimer()
-            return
-        }
-        let last = Date(unix: entry.endAt)
-        entry.isRunning = false
-        _ = try? store.save(entry)
-        DarwinNotifier.post(.timerChanged)
-        DispatchQueue.main.async { self.delegate?.collectorTimerGap(entry: entry, lastHeartbeat: last) }
     }
 }

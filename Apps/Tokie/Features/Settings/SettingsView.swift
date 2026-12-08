@@ -218,7 +218,7 @@ struct TrackingTab: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Idle threshold · \(s.idleThresholdMinutes) min").font(.system(size: 13, weight: .semibold))
-                        Text("Never fires while a timer runs, during calls, or while video keeps the display awake.")
+                        Text("Never fires during calls or while video keeps the display awake.")
                             .font(.system(size: 12)).foregroundStyle(Theme.muted)
                     }
                     Spacer()
@@ -470,7 +470,7 @@ struct CLITab: View {
                     Text("Not installed. The link points at the copy inside Tokie.app, so it updates with the app.")
                         .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
-                CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie start \"Write docs\" --project Writing\n$ tokie export --format md --week")
+                CodeBlock(text: "$ tokie status\n$ tokie summary --today\n$ tokie export --format md --week")
                     .frame(height: 110)
                 HStack {
                     Button(linkTarget == nil ? "Install CLI link" : "Reinstall CLI link", action: install)
@@ -487,7 +487,7 @@ struct CLITab: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 CodeBlock(text: "claude mcp add tokie -- \(linkTarget == nil ? bundledCLI.path : "tokie") mcp", copyable: true)
                     .frame(height: 60)
-                Text("Read tools (status, timeline, reports, projects) are always on. Write tools (projects, time entries, timer) are available because the server runs as you on this Mac.")
+                Text("Read tools (status, timeline, reports, projects) are always on. Write tools (projects, time entries) are available because the server runs as you on this Mac.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

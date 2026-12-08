@@ -14,7 +14,6 @@ struct DayTimeline: View {
 
     private struct EdgeDrag: Equatable { var id: Int64; var top: Bool; var delta: Double }
     @State private var edgeDrag: EdgeDrag?
-    @State private var createDrag: (a: Double, b: Double)?
 
     private var ppm: CGFloat { vm.zoom.ppm }
     private var lo: Int { vm.hourRange.lowerBound }
@@ -25,7 +24,6 @@ struct DayTimeline: View {
     private var gridH: CGFloat { CGFloat(hi - lo) * 60 * ppm }
 
     private func y(_ t: Double) -> CGFloat { CGFloat((t - visibleStart) / 60) * ppm + Self.topPad }
-    private func time(atY yy: CGFloat) -> Double { visibleStart + Double((yy - Self.topPad) / ppm) * 60 }
     private func colX(_ i: Int) -> CGFloat { Self.gutter + CGFloat(i) * colW }
 
     private func place(_ s: Double, _ e: Double) -> (y: CGFloat, h: CGFloat)? {
@@ -37,7 +35,6 @@ struct DayTimeline: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             hourLines
-            createLayer
             ForEach(vm.events.filter { $0.endAt > day.start.unix && $0.startAt < day.end.unix }) { ev in
                 if let p = place(ev.startAt, ev.endAt) { eventBlock(ev, p) }
             }
@@ -49,13 +46,6 @@ struct DayTimeline: View {
             }
             ForEach(vm.entries.filter { $0.effectiveEnd(now: vm.now.unix) > day.start.unix && $0.startAt < day.end.unix }) { e in
                 entryBlock(e)
-            }
-            if let c = createDrag, let p = place(min(c.a, c.b), max(c.a, c.b)) {
-                RoundedRectangle(cornerRadius: 8).fill(Theme.accent.opacity(0.12))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
-                    .frame(width: colW - 12, height: p.h)
-                    .offset(x: colX(3) + 6, y: p.y)
-                    .allowsHitTesting(false)
             }
             nowLine
         }
@@ -96,25 +86,6 @@ struct DayTimeline: View {
             .offset(x: 56, y: y(t) - 0.75)
             .allowsHitTesting(false)
         }
-    }
-
-    /// Drag on empty space in the Time entries track to create an entry.
-    private var createLayer: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .frame(width: colW, height: gridH)
-            .offset(x: colX(3), y: Self.topPad)
-            .gesture(
-                DragGesture(minimumDistance: 4, coordinateSpace: .named("day"))
-                    .onChanged { v in
-                        createDrag = (snap(time(atY: v.startLocation.y)), snap(time(atY: v.location.y)))
-                    }
-                    .onEnded { _ in
-                        if let c = createDrag { vm.createEntry(start: min(c.a, c.b), end: max(c.a, c.b)) }
-                        createDrag = nil
-                    }
-            )
-            .help("Drag to add a time entry")
     }
 
     private func snap(_ t: Double) -> Double { (t / vm.zoom.snap).rounded() * vm.zoom.snap }
@@ -220,12 +191,9 @@ struct DayTimeline: View {
             let hex = app.projectColor(e.projectId)
             let c = Color(hex: hex)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    if e.isRunning { Circle().fill(Color(hex: "#FF6B6B")).frame(width: 6, height: 6) }
-                    Text(e.title).font(.system(size: 11, weight: .semibold)).lineLimit(p.h >= 60 ? 2 : 1)
-                }
+                Text(e.title).font(.system(size: 11, weight: .semibold)).lineLimit(p.h >= 60 ? 2 : 1)
                 if p.h >= 40 {
-                    Text("\(TimeFormat.clock(Date(unix: start))) – \(e.isRunning && drag == nil ? "now" : TimeFormat.clock(Date(unix: end))) · \(DurationFormat.compact(end - start))")
+                    Text("\(TimeFormat.clock(Date(unix: start))) – \(TimeFormat.clock(Date(unix: end))) · \(DurationFormat.compact(end - start))")
                         .font(.system(size: 11)).lineLimit(1)
                 }
             }
@@ -239,7 +207,7 @@ struct DayTimeline: View {
             .contentShape(Rectangle())
             .onTapGesture { vm.selection = .entry(id) }
             .overlay(alignment: .top) { edgeHandle(e, top: true) }
-            .overlay(alignment: .bottom) { if !e.isRunning { edgeHandle(e, top: false) } }
+            .overlay(alignment: .bottom) { edgeHandle(e, top: false) }
             .offset(x: colX(3) + 6, y: p.y)
         }
     }

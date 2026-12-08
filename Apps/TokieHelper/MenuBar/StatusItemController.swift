@@ -57,10 +57,7 @@ final class StatusItemController: NSObject {
     func update() {
         guard let button = item.button else { return }
         button.image = Self.icon(paused: model.paused)
-        if model.running != nil {
-            button.title = " " + DurationFormat.clock(model.elapsed)
-            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        } else if model.paused {
+        if model.paused {
             button.title = " Paused"
             button.font = .systemFont(ofSize: 12)
         } else {
@@ -98,12 +95,10 @@ struct MenuBarPopoverView: View {
     @ObservedObject var model: HelperModel
     weak var actions: StatusItemActions?
     var close: () -> Void
-    @State private var timerTitle = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             current
-            timerSection
             today
             pauseSection
             Divider()
@@ -134,55 +129,6 @@ struct MenuBarPopoverView: View {
                 .background(Capsule().fill(Theme.segmentBg))
             }
         }
-    }
-
-    @ViewBuilder private var timerSection: some View {
-        if let running = model.running {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Timer · " + model.tree.displayName(running.projectId)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
-                    Text(running.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                }
-                Spacer()
-                Text(DurationFormat.clock(model.elapsed)).font(.system(size: 15, weight: .medium, design: .monospaced)).foregroundStyle(.white)
-                Button { model.stopTimer() } label: {
-                    RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: 9, height: 9)
-                        .frame(width: 28, height: 28).background(Circle().fill(Color(hex: "#3A3A40")))
-                }
-                .buttonStyle(.plain)
-                .help("Stop timer")
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: "#1D1D1F")))
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    TextField("What are you working on?", text: $timerTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { start(nil) }
-                    Button("Start") { start(nil) }.buttonStyle(PrimaryButtonStyle(height: 26))
-                }
-                HStack(spacing: 6) {
-                    ForEach(model.recentProjects) { p in
-                        Button { start(p.id) } label: {
-                            HStack(spacing: 5) {
-                                ProjectDot(hex: p.colorHex, size: 7)
-                                Text(p.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                            }
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .overlay(Capsule().stroke(Theme.border2))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    private func start(_ projectId: Int64?) {
-        model.startTimer(title: timerTitle.isEmpty ? (projectId.flatMap { model.tree.byId[$0]?.title } ?? "Untitled") : timerTitle,
-                         projectId: projectId)
-        timerTitle = ""
     }
 
     private var today: some View {

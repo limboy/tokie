@@ -46,7 +46,6 @@ struct ReviewView: View {
             SegmentedPicker(options: ReviewModel.RangeKind.allCases, selection: $vm.rangeKind, label: { $0.rawValue })
             SegmentedPicker(options: ReviewModel.Zoom.allCases, selection: $vm.zoom, label: { $0.rawValue }, mono: true)
             aiButton
-            TimerPill()
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -135,64 +134,5 @@ struct ReviewView: View {
             SectionLabel("Time entries").padding(.horizontal, 8).frame(width: colW, alignment: .leading)
         }
         .frame(height: 36)
-    }
-}
-
-/// Running-timer pill or a Start timer button.
-struct TimerPill: View {
-    @EnvironmentObject var app: AppModel
-    @State private var showStart = false
-    @State private var title = ""
-    @State private var projectId: Int64?
-
-    var body: some View {
-        if let r = app.running {
-            HStack(spacing: 10) {
-                Circle().fill(Color(hex: "#FF6B6B")).frame(width: 8, height: 8)
-                Text(r.title).font(.system(size: 12)).lineLimit(1).frame(maxWidth: 150, alignment: .leading)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(DurationFormat.clock(ctx.date.unix - r.startAt)).font(.system(size: 12, design: .monospaced))
-                }
-                Button { app.stopTimer() } label: {
-                    RoundedRectangle(cornerRadius: 2).fill(.white).frame(width: 8, height: 8)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color(hex: "#3A3A40")))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stop timer")
-            }
-            .foregroundStyle(.white)
-            .padding(.leading, 12).padding(.trailing, 4)
-            .frame(height: 30)
-            .background(Capsule().fill(Color(hex: "#1D1D1F")))
-        } else {
-            Button { showStart = true } label: {
-                Text("Start timer").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: 30)
-                    .background(Capsule().fill(Color(hex: "#1D1D1F")))
-            }
-            .buttonStyle(.plain)
-            .popover(isPresented: $showStart, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Start a timer").font(.system(size: 13, weight: .semibold))
-                    TextField("What are you working on?", text: $title)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 260)
-                        .onSubmit(start)
-                    ProjectPickerChip(selection: $projectId, noneLabel: "No project")
-                    HStack {
-                        Spacer()
-                        Button("Start", action: start).buttonStyle(PrimaryButtonStyle(height: 28))
-                    }
-                }
-                .padding(14)
-            }
-        }
-    }
-
-    private func start() {
-        app.startTimer(title: title, projectId: projectId)
-        title = ""
-        showStart = false
     }
 }

@@ -154,7 +154,10 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
                 VALUES ('y', 1, 'drop', 1, '{}', 0, 0)
                 """) }
         }
-        try store.startTimer(title: "a", projectId: nil)
+        try store.db.write { db in
+            var e = TaskEntry(deviceId: device, startAt: 0, endAt: 0, title: "a", source: .manualTimer, isRunning: true)
+            try e.insert(db)
+        }
         #expect(throws: (any Error).self) {
             try store.db.write { db in
                 var e = TaskEntry(deviceId: device, startAt: 0, endAt: 0, title: "b", source: .manualTimer, isRunning: true)
@@ -169,16 +172,17 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         }
     }
 
-    @Test func heartbeatsDoNotHitChangelog() throws {
+    @Test func legacyRunningEntriesAreClosedAtLastHeartbeat() throws {
         let store = try makeStore()
-        try store.startTimer(title: "Work", projectId: nil)
-        let before = try store.db.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_changelog") }
-        for i in 1...5 { try store.heartbeatRunningTimer(at: Date().addingTimeInterval(Double(i * 30))) }
-        let after = try store.db.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_changelog") }
-        #expect(before == after)
-        try store.stopTimer()
-        let stopped = try store.db.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_changelog") }
-        #expect(stopped == (after ?? 0) + 1)
+        let device = try store.currentDeviceId()
+        let saved = try store.save(TaskEntry(deviceId: device, startAt: 1000, endAt: 1600, title: "Old timer",
+                                             source: .manualTimer, isRunning: true))
+        #expect(try store.closeLegacyRunningEntries() == 1)
+        let id = try #require(saved.id)
+        let e = try #require(try store.entry(id: id))
+        #expect(e.isRunning == false)
+        #expect(e.endAt == 1600)
+        #expect(try store.closeLegacyRunningEntries() == 0)
     }
 
     @Test func cascadeDeleteLogsChildren() throws {
