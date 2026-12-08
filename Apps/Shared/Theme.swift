@@ -162,13 +162,29 @@ struct LogoMark: View {
     var body: some View {
         Canvas { ctx, sz in
             let s = sz.width / 26
-            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: sz), cornerRadius: 7 * s), with: .color(Color(hex: "#1D1D1F")))
+            let c = CGPoint(x: 13 * s, y: 13 * s)
+            let tile = Path(roundedRect: CGRect(origin: .zero, size: sz), cornerRadius: 7 * s, style: .continuous)
+            ctx.fill(
+                tile,
+                with: .linearGradient(
+                    Gradient(colors: [Color(hex: "#2C2D33"), Color(hex: "#141518")]),
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: 0, y: sz.height)
+                )
+            )
+            var wedge = Path()
+            wedge.move(to: c)
+            wedge.addArc(center: c, radius: 6.5 * s, startAngle: .degrees(-90), endAngle: .degrees(30), clockwise: false)
+            wedge.closeSubpath()
+            ctx.fill(wedge, with: .color(Color(hex: "#5C85FF").opacity(0.28)))
             ctx.stroke(Path(ellipseIn: CGRect(x: 6 * s, y: 6 * s, width: 14 * s, height: 14 * s)), with: .color(.white), lineWidth: 2 * s)
             var hand = Path()
-            hand.move(to: CGPoint(x: 13 * s, y: 8.5 * s))
-            hand.addLine(to: CGPoint(x: 13 * s, y: 13 * s))
-            hand.addLine(to: CGPoint(x: 16 * s, y: 15 * s))
-            ctx.stroke(hand, with: .color(Color(hex: "#7EA6FF")), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
+            hand.move(to: CGPoint(x: 13 * s, y: 8.6 * s))
+            hand.addLine(to: c)
+            hand.addLine(to: CGPoint(x: 16.2 * s, y: 14.8 * s))
+            ctx.stroke(hand, with: .color(Color(hex: "#7EA6FF")), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round, lineJoin: .round))
+            ctx.fill(Path(ellipseIn: CGRect(x: 11.7 * s, y: 11.7 * s, width: 2.6 * s, height: 2.6 * s)), with: .color(.white))
+            ctx.fill(Path(ellipseIn: CGRect(x: 12.3 * s, y: 12.3 * s, width: 1.4 * s, height: 1.4 * s)), with: .color(Color(hex: "#7EA6FF")))
         }
         .frame(width: size, height: size)
     }

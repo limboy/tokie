@@ -102,6 +102,32 @@ private struct DetailList: View {
     }
 }
 
+/// Websites visited within one app, with clickable time bars.
+private struct SiteList: View {
+    let sites: [UsageStat]
+    let select: (UsageStat) -> Void
+
+    var body: some View {
+        let top = max(1, sites.first?.seconds ?? 1)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(sites) { site in
+                Button { select(site) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            UsageLabel(key: site.key, size: 12)
+                            Spacer()
+                            Text(DurationFormat.compact(site.seconds)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
+                        }
+                        ValueBar(fraction: site.seconds / top, color: Color(hex: site.key.colorHex), height: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
 // MARK: - Nothing selected
 
 /// The visible range's apps and sites; click one to highlight it on the timeline.
@@ -157,6 +183,9 @@ struct UsageInspector: View {
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink3)
                 if key.isSite {
                     Text("In " + s.apps.joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                } else if let appSites = vm.usage?.sitesByApp[key.label], !appSites.isEmpty {
+                    SectionLabel("Websites")
+                    SiteList(sites: appSites) { app.focus = $0.key }
                 }
                 if !s.details.isEmpty {
                     SectionLabel(key.isSite ? "Pages" : "Windows")

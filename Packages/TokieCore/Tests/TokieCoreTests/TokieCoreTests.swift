@@ -227,6 +227,25 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         #expect(r.sites.count == 2)
         #expect(r.sites.first?.apps == ["Google Chrome"])
         #expect(r.sites.first?.details.first?.title == "PR #12")
+        #expect(r.sitesByApp["Google Chrome"]?.map(\.key) == [.site("github.com"), .site("news.ycombinator.com")])
+        #expect(r.sitesByApp["Xcode"] == nil)
+    }
+
+    @Test func sitesByAppSplitsSharedDomainsAndAppMatchesAllTabs() {
+        let chromeSite = act(1, 0, 600, app: "Google Chrome", title: "PR #12", domain: "github.com")
+        let chromePriv = act(2, 600, 900, app: "Google Chrome", isPrivate: true)
+        let safariSite = act(3, 900, 1200, app: "Safari", title: "Repo", domain: "github.com")
+        let r = UsageReport.compute(range: day, activities: [chromeSite, chromePriv, safariSite])
+
+        #expect(r.trackedSeconds == 1200)
+        #expect(r.apps.first { $0.key == .app("Google Chrome") }?.seconds == 900)
+        #expect(r.sitesByApp["Google Chrome"]?.first?.seconds == 600)
+        #expect(r.sitesByApp["Safari"]?.first?.seconds == 300)
+        #expect(UsageKey.app("Google Chrome").matches(chromeSite))
+        #expect(UsageKey.app("Google Chrome").matches(chromePriv))
+        #expect(!UsageKey.app("Google Chrome").matches(safariSite))
+        #expect(UsageKey.site("github.com").matches(chromeSite))
+        #expect(!UsageKey.site("github.com").matches(chromePriv))
     }
 
     @Test func privateWindowsStayUnderTheApp() {

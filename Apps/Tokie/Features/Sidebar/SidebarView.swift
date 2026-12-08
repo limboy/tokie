@@ -3,6 +3,7 @@ import TokieCore
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
+    @State private var collapsed: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -35,8 +36,17 @@ struct SidebarView: View {
             VStack(alignment: .leading, spacing: 2) {
                 SectionLabel("Today").padding(.horizontal, 10).padding(.bottom, 6)
                 ScrollView {
+                    let hasExpandable = rows.contains { !sites(for: $0).isEmpty }
                     VStack(spacing: 0) {
-                        ForEach(rows) { usageRow($0) }
+                        ForEach(rows) { stat in
+                            let childSites = sites(for: stat)
+                            appRow(stat, sites: childSites, reserveChevron: hasExpandable)
+                            if !childSites.isEmpty && !collapsed.contains(stat.key.label) {
+                                ForEach(childSites) { site in
+                                    siteRow(site, reserveChevron: hasExpandable)
+                                }
+                            }
+                        }
                         if rows.isEmpty {
                             Text("Nothing tracked yet today.")
                                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
@@ -59,26 +69,66 @@ struct SidebarView: View {
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
     }
 
-    /// Apps and sites with at least a minute today, longest first.
+    /// Apps with at least a minute today, longest first (websites appear nested under their browser).
     private var rows: [UsageStat] {
-        Array((model.today?.items ?? []).filter { $0.seconds >= 60 }.prefix(12))
+        Array((model.today?.apps ?? []).filter { $0.seconds >= 60 }.prefix(12))
     }
 
-    private func usageRow(_ stat: UsageStat) -> some View {
+    private func sites(for appStat: UsageStat) -> [UsageStat] {
+        Array((model.today?.sitesByApp[appStat.key.label] ?? []).filter { $0.seconds >= 60 }.prefix(6))
+    }
+
+    private func appRow(_ stat: UsageStat, sites: [UsageStat], reserveChevron: Bool) -> some View {
         let on = model.focus == stat.key && model.screen == .review
-        return Button { model.toggleFocus(stat.key) } label: {
-            HStack(spacing: 10) {
-                UsageLabel(key: stat.key, weight: on ? .semibold : .regular)
-                Spacer(minLength: 4)
-                Text(DurationFormat.padded(stat.seconds)).font(Theme.mono).foregroundStyle(Theme.muted)
+        let isOpen = !collapsed.contains(stat.key.label)
+        return HStack(spacing: 2) {
+            if !sites.isEmpty {
+                Button {
+                    if isOpen { collapsed.insert(stat.key.label) } else { collapsed.remove(stat.key.label) }
+                } label: {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.muted)
+                        .frame(width: 12, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isOpen ? "Hide websites" : "Show websites")
+            } else if reserveChevron {
+                Color.clear.frame(width: 12, height: 24)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
+            Button { model.toggleFocus(stat.key) } label: {
+                HStack(spacing: 4) {
+                    UsageLabel(key: stat.key, weight: on ? .semibold : .regular)
+                    Spacer(minLength: 4)
+                    Text(DurationFormat.padded(stat.seconds)).font(Theme.mono).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(on ? "Show all activity" : "Show only \(stat.key.label) on today’s timeline")
+        }
+        .padding(.leading, reserveChevron ? 4 : 8)
+        .padding(.trailing, 8)
+        .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.selectedRow : .clear))
+    }
+
+    private func siteRow(_ site: UsageStat, reserveChevron: Bool) -> some View {
+        let on = model.focus == site.key && model.screen == .review
+        return Button { model.toggleFocus(site.key) } label: {
+            HStack(spacing: 4) {
+                UsageLabel(key: site.key, size: 12, weight: on ? .semibold : .regular)
+                Spacer(minLength: 4)
+                Text(DurationFormat.compact(site.seconds)).font(Theme.mono).foregroundStyle(Theme.muted)
+            }
+            .padding(.leading, reserveChevron ? 24 : 18)
+            .padding(.trailing, 8)
+            .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.selectedRow : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(on ? "Show all activity" : "Show only \(stat.key.label) on today’s timeline")
+        .help(on ? "Show all activity" : "Show only \(site.key.label) on today’s timeline")
     }
 }
 
@@ -128,7 +178,7 @@ struct HelperStatusCard: View {
         guard let h = model.helper else {
             return "TokieHelper isn’t running, so nothing is being recorded."
         }
-        var parts = ["TokieHelper running", String(format: "%.1f%% CPU", h.cpuPercent)]
+        var parts = [String(format: "%.1f%% CPU", h.cpuPercent)]
         if let w = h.lastWriteAt {
             let ago = max(0, Int(Date().unix - w))
             parts.append(ago < 90 ? "last write \(ago)s ago" : "last write \(ago / 60)m ago")

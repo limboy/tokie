@@ -116,7 +116,7 @@ struct DayTimeline: View {
     }
 
     private func activityBlock(_ seg: ActivitySegment, _ p: (y: CGFloat, h: CGFloat)) -> some View {
-        let dimmed = app.focus.map { $0 != seg.key } ?? false
+        let dimmed = app.focus.map { !seg.matches($0) } ?? false
         let hex = seg.isPrivate ? "#ADB5BD" : seg.key.colorHex
         let c = Color(hex: hex)
         let detail = seg.isPrivate ? PrivacyConstants.privateTitle : (seg.title ?? seg.domain ?? "")

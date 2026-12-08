@@ -20,7 +20,12 @@ public enum UsageKey: Hashable, Sendable {
         return false
     }
 
-    public func matches(_ a: Activity) -> Bool { UsageKey(a) == self }
+    public func matches(_ a: Activity) -> Bool {
+        switch self {
+        case .app(let n): a.appName == n
+        case .site(let d): !a.isPrivate && a.domain == d
+        }
+    }
 
     /// Stable color for this app or site.
     public var colorHex: String { UsagePalette.hex(for: label) }
@@ -67,6 +72,8 @@ public struct UsageReport: Sendable {
     public var apps: [UsageStat]
     /// Websites only, longest first.
     public var sites: [UsageStat]
+    /// Websites visited in each app (keyed by app name), longest first.
+    public var sitesByApp: [String: [UsageStat]]
     public var byDay: [(day: Date, seconds: Double)]
 
     public static func compute(range: DayRange, activities: [Activity], detailLimit: Int = 8) -> UsageReport {
@@ -77,6 +84,7 @@ public struct UsageReport: Sendable {
         struct Acc { var seconds = 0.0; var apps: [String: Double] = [:]; var details: [String: Double] = [:] }
         var items: [UsageKey: Acc] = [:]
         var apps: [UsageKey: Acc] = [:]
+        var appSites: [String: [UsageKey: Acc]] = [:]
         for a in live {
             guard let iv = Interval(a.startAt, a.endAt).clipped(to: window) else { continue }
             let secs = iv.length
@@ -88,6 +96,9 @@ public struct UsageReport: Sendable {
             }
             add(&items, UsageKey(a))
             add(&apps, .app(a.appName))
+            if !a.isPrivate, let d = a.domain, !d.isEmpty {
+                add(&appSites[a.appName, default: [:]], .site(d))
+            }
         }
 
         func stats(_ m: [UsageKey: Acc]) -> [UsageStat] {
@@ -106,7 +117,8 @@ public struct UsageReport: Sendable {
             return (d.start, Intervals.total(intervals.compactMap { $0.clipped(to: dw) }))
         }
         return UsageReport(range: range, trackedSeconds: Intervals.total(intervals), items: itemStats,
-                           apps: stats(apps), sites: itemStats.filter(\.key.isSite), byDay: byDay)
+                           apps: stats(apps), sites: itemStats.filter(\.key.isSite),
+                           sitesByApp: appSites.mapValues(stats), byDay: byDay)
     }
 }
 

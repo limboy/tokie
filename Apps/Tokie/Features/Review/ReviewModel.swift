@@ -19,6 +19,13 @@ struct ActivitySegment: Identifiable, Hashable {
 
     var duration: Double { endAt - startAt }
 
+    func matches(_ focus: UsageKey) -> Bool {
+        switch focus {
+        case .app(let n): appName == n
+        case .site(let d): !isPrivate && domain == d
+        }
+    }
+
     static func merge(_ acts: [Activity]) -> [ActivitySegment] {
         var out: [ActivitySegment] = []
         for a in acts.sorted(by: { $0.startAt < $1.startAt }) where !a.isIdle {
@@ -78,7 +85,12 @@ final class ReviewModel: ObservableObject {
     var trackedSeconds: Double { usage?.trackedSeconds ?? 0 }
 
     /// Time in one app or site over the visible range.
-    func stat(for key: UsageKey) -> UsageStat? { usage?.items.first { $0.key == key } }
+    func stat(for key: UsageKey) -> UsageStat? {
+        switch key {
+        case .app: usage?.apps.first { $0.key == key }
+        case .site: usage?.sites.first { $0.key == key }
+        }
+    }
 
     func attach(_ app: AppModel) {
         guard self.app == nil else { return }
