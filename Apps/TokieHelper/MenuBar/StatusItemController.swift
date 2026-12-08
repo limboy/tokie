@@ -26,9 +26,13 @@ final class StatusItemController: NSObject {
         super.init()
         popover.behavior = .transient
         popover.animates = false
-        popover.contentViewController = NSHostingController(rootView: MenuBarPopoverView(model: model, actions: actions) { [weak self] in
+        let hosting = NSHostingController(rootView: MenuBarPopoverView(model: model, actions: actions) { [weak self] in
             self?.popover.performClose(nil)
         })
+        // Let the popover follow the SwiftUI content's height. Without this it keeps the size measured
+        // at creation, and taller content (e.g. once recent-project chips load) is centered and clipped.
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
         if let button = item.button {
             button.target = self
             button.action = #selector(toggle)
@@ -107,6 +111,7 @@ struct MenuBarPopoverView: View {
         }
         .padding(16)
         .frame(width: 340)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Theme.canvas)
     }
 
