@@ -193,7 +193,9 @@ struct DayTimeline: View {
                 Text(vm.title(for: b)).font(.system(size: 11, weight: .semibold)).lineLimit(p.h >= 60 ? 3 : 1)
             }
             if p.h >= 40 {
-                Text("\(DurationFormat.compact(b.duration)) · \(Int((b.confidence * 100).rounded()))% match")
+                Text(b.dominantProjectId == nil
+                     ? "\(DurationFormat.compact(b.duration)) · uncategorized"
+                     : "\(DurationFormat.compact(b.duration)) · \(Int((b.confidence * 100).rounded()))% match")
                     .font(.system(size: 11)).lineLimit(1)
             }
         }

@@ -123,8 +123,9 @@ struct SuggestedInspector: View {
                         ValueBar(fraction: row.seconds / total, color: Color(hex: app.projectColor(pid.wrappedValue)), height: 4)
                     }
                 }
-                Text("\(Int((block.confidence * 100).rounded()))% of this block matches the dominant project.")
+                Text(matchNote(selected: pid.wrappedValue))
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 Button { vm.accept(block) } label: { Text("Accept as entry").frame(maxWidth: .infinity) }
@@ -133,6 +134,18 @@ struct SuggestedInspector: View {
                 Button("Discard") { vm.discard(block) }.buttonStyle(SecondaryButtonStyle())
             }
         }
+    }
+
+    /// Explains where the block's project came from, without claiming a match that doesn't exist.
+    private func matchNote(selected: Int64?) -> String {
+        guard let dom = block.dominantProjectId else {
+            return selected == nil
+                ? "No rule matched this time, so it’s uncategorized. Pick a project above before accepting."
+                : "No rule matched this time; you picked \(app.projectName(selected))."
+        }
+        let pct = Int((block.confidence * 100).rounded())
+        let base = "\(pct)% of this block’s time is in \(app.projectName(dom))."
+        return selected == dom ? base : base + " You picked \(app.projectName(selected)) instead."
     }
 
     @ViewBuilder private var aiCard: some View {

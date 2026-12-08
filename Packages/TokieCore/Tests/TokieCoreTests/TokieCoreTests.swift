@@ -251,6 +251,21 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         #expect(BlockClusterer().cluster(activities: [act(1, 0, 200, 1)], entries: []).isEmpty)
     }
 
+    @Test func uninformativeUncategorizedBlockIsDropped() {
+        // Private Chrome window plus apps with no window titles: nothing to review.
+        let acts = [Activity(id: 1, startAt: 0, endAt: 360, appKey: "c", appName: "Google Chrome", title: PrivacyConstants.privateTitle),
+                    Activity(id: 2, startAt: 360, endAt: 480, appKey: "t", appName: "Tokie"),
+                    Activity(id: 3, startAt: 480, endAt: 540, appKey: "f", appName: "Finder")]
+        #expect(BlockClusterer().cluster(activities: acts, entries: []).isEmpty)
+    }
+
+    @Test func uncategorizedBlockWithTitlesIsKept() {
+        let acts = [Activity(id: 1, startAt: 0, endAt: 600, appKey: "p", appName: "Preview", title: "invoice.pdf")]
+        let blocks = BlockClusterer().cluster(activities: acts, entries: [])
+        #expect(blocks.count == 1)
+        #expect(blocks[0].dominantProjectId == nil)
+    }
+
     @Test func coveredTimeIsExcluded() {
         let e = TaskEntry(id: 1, deviceId: 1, startAt: 0, endAt: 1500, title: "done", source: .manualEntry)
         #expect(BlockClusterer().cluster(activities: [act(1, 0, 1500, 1)], entries: [e]).isEmpty)
@@ -278,5 +293,16 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
     @Test func parsesModelJSON() throws {
         let s = try AISummaryService.parse("Sure:\n{\"title\": \"Fix bug\", \"notes\": \"n\", \"suggested_project_id\": 4}")
         #expect(s.title == "Fix bug" && s.suggestedProjectId == 4)
+    }
+}
+
+@Suite struct FormattingTests {
+    @Test func compactDurations() {
+        #expect(DurationFormat.compact(0) == "0m")
+        #expect(DurationFormat.compact(12) == "<1m")
+        #expect(DurationFormat.compact(45) == "1m")
+        #expect(DurationFormat.compact(45 * 60) == "45m")
+        #expect(DurationFormat.compact(2 * 3600) == "2h")
+        #expect(DurationFormat.compact(3 * 3600 + 41 * 60) == "3h 41m")
     }
 }

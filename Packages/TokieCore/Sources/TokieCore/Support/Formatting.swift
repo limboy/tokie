@@ -1,8 +1,10 @@
 import Foundation
 
 public enum DurationFormat {
-    /// `3h 41m`, `45m`, `2h` — compact form used on the timeline.
+    /// `3h 41m`, `45m`, `2h`, `<1m` — compact form used on the timeline.
     public static func compact(_ seconds: Double) -> String {
+        // Don't show real but short time as "0m".
+        if seconds > 0 && seconds < 30 { return "<1m" }
         let minutes = Int((max(0, seconds) / 60).rounded())
         let h = minutes / 60, m = minutes % 60
         if h == 0 { return "\(m)m" }

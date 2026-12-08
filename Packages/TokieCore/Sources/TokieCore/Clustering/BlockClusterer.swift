@@ -120,6 +120,11 @@ public struct BlockClusterer: Sendable {
         guard active > 0, let dom = perProject.max(by: { $0.value < $1.value }) else { return nil }
         let share = dom.value / active
         guard share >= minDominantShare else { return nil }
+        // An uncategorized block with nothing to go on (only private windows or apps without titles,
+        // e.g. before Accessibility is granted) can't be reviewed meaningfully, so don't suggest it.
+        if dom.key == nil && !items.values.contains(where: { !$0.detail.isEmpty && $0.detail != PrivacyConstants.privateTitle }) {
+            return nil
+        }
         let breakdown = items.values.sorted { $0.secs > $1.secs }.prefix(6).map { SuggestedBlock.Item(app: $0.app, detail: $0.detail, seconds: $0.secs) }
         return SuggestedBlock(startAt: start, endAt: end, dominantProjectId: dom.key, confidence: share,
                               breakdown: Array(breakdown), activityIds: Array(Set(pieces.map(\.activity.id))).sorted())
