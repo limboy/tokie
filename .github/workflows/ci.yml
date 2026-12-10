@@ -27,11 +27,8 @@ jobs:
           swift --version
           python3 --version
 
-      - name: Run TokieCore tests
-        run: swift test --package-path Packages/TokieCore
-
-      - name: Run TokieTracking tests
-        run: swift test --package-path Packages/TokieTracking
+      - name: Run Swift package tests
+        run: swift test --package-path Packages
 
       - name: Run release script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v

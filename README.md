@@ -39,14 +39,17 @@ Permissions are checked and requested on demand in **Settings › Permissions** 
 `Tokie.xcodeproj` is gitignored and generated from `project.yml`:
 
 ```sh
-xcodegen generate
+make build
 ```
 
-Open `Tokie.xcodeproj` in Xcode and run the `Tokie` scheme, or build from the command line:
+Or generate the project and open `Tokie.xcodeproj` in Xcode, or invoke `xcodebuild` directly (omitting `-derivedDataPath` so `xcodebuild` shares Xcode's default DerivedData):
 
 ```sh
+xcodegen generate
 xcodebuild -project Tokie.xcodeproj -scheme Tokie -configuration Debug build
 ```
+
+Run `make clean` to remove any stray local build artifacts (`build/`, `dist/`, `.build/`).
 
 > Note: `project.yml` sets a default `DEVELOPMENT_TEAM`. When building outside the original team, pass `DEVELOPMENT_TEAM=<YOUR_TEAM_ID>` to `xcodebuild` (or update Signing & Capabilities in Xcode). Using a consistent signing identity keeps macOS Accessibility and Automation permissions intact across rebuilds.
 
@@ -99,11 +102,13 @@ Apps/
 Tools/
   TokieCLI/       Command-line interface (com.tokie.cli)
 Packages/
+  Package.swift   Consolidated Swift package manifest (TokieCore + TokieTracking)
   TokieCore/      GRDB/SQLite schema & store, ActivityRecorder (≤900s slices),
                   RuleEngine, UsageReport, Exporter, IPC client, DarwinNotifier
   TokieTracking/  ActivityCollector, AXExtractor, BrowserExtractor,
                   PrivateWindowDetector, IdleMonitor, CallDetector,
                   PermissionProbe, ControlSocketServer
+Makefile          Canonical build, test, and cache-cleanup targets
 project.yml       XcodeGen specification
 docs/             Technical analysis, implementation plan, HTML GUI prototypes
 ```
@@ -118,11 +123,16 @@ Set `TOKIE_HOME` to override this directory across `Tokie.app`, `TokieHelper`, a
 
 ## Testing
 
-Run the Swift package test suites for `TokieCore` and `TokieTracking`:
+Run the Swift package test suites (`TokieCore` and `TokieTracking`) and release script tests:
 
 ```sh
-swift test --package-path Packages/TokieCore
-swift test --package-path Packages/TokieTracking
+make test
+```
+
+Or run the Swift tests directly with an external scratch directory:
+
+```sh
+swift test --package-path Packages --scratch-path ~/Library/Caches/tokie/swiftpm
 ```
 
 ## Auto-Updates & Releases

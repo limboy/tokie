@@ -18,10 +18,8 @@ settings:
     DEAD_CODE_STRIPPING: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 packages:
-  TokieCore:
-    path: Packages/TokieCore
-  TokieTracking:
-    path: Packages/TokieTracking
+  TokiePackages:
+    path: Packages
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.10.1
@@ -50,7 +48,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
-      - package: TokieCore
+      - package: TokiePackages
+        product: TokieCore
       - package: Sparkle
       - target: TokieHelper
         embed: true
@@ -83,8 +82,10 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SKIP_INSTALL: YES
     dependencies:
-      - package: TokieCore
-      - package: TokieTracking
+      - package: TokiePackages
+        product: TokieCore
+      - package: TokiePackages
+        product: TokieTracking
   TokieCLI:
     type: tool
     platform: macOS
@@ -97,7 +98,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.tokie.cli
         SKIP_INSTALL: YES
     dependencies:
-      - package: TokieCore
+      - package: TokiePackages
+        product: TokieCore
 schemes:
   Tokie:
     build:

@@ -92,8 +92,7 @@ jobs:
 
       - name: Run tests
         run: |
-          swift test --package-path Packages/TokieCore
-          swift test --package-path Packages/TokieTracking
+          swift test --package-path Packages
           python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
       - name: Install XcodeGen and generate project

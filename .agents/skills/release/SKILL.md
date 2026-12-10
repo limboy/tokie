@@ -161,18 +161,9 @@ When drafting or updating `CHANGELOG.md`:
    the `xcodebuild` command line.)
 2. Run all tests and a Release build before committing, pushing, or tagging:
    ```sh
-   swift test --package-path Packages/TokieCore
-   swift test --package-path Packages/TokieTracking
-   python3 -m unittest discover -s scripts -p 'test_*.py' -v
-   xcodegen generate
-   xcodebuild \
-     -project Tokie.xcodeproj \
-     -scheme Tokie \
-     -configuration Release \
-     -derivedDataPath build/DerivedData \
-     CODE_SIGNING_ALLOWED=NO \
-     build
+   make test && make build-release
    ```
+   `Makefile` keeps SwiftPM scratch artifacts in `~/Library/Caches/tokie/swiftpm` and uses Xcode's default DerivedData so no `build/` or `.build/` directory accumulates inside the repository (in a sandbox without `~/Library` access, override with `SWIFTPM_SCRATCH=/tmp/tokie-swiftpm DERIVED_DATA=/tmp/tokie-derived-data`).
    Note: CI runs on `macos-26` with `ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO`.
    Do not rely on unguarded macOS 27+ SDK APIs.
 3. Commit and push `main` before creating the tag (skip the commit if
