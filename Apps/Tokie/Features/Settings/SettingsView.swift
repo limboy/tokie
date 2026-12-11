@@ -61,32 +61,6 @@ struct PermissionsTab: View {
 
     var body: some View {
         SettingsForm {
-            Section {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        if loading { ProgressView().controlSize(.small) }
-                        if app.helper == nil {
-                            Button("Start Helper") {
-                                HelperManager.shared.launchDirectly()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { app.refreshHelper(); Task { await load() } }
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        Button("Check Again") { hint = nil; Task { await load() } }
-                            .disabled(loading)
-                    }
-                } label: {
-                    Label {
-                        Text(app.helper == nil ? "TokieHelper isn’t running" : "TokieHelper is running")
-                        Text(app.helper == nil
-                             ? "Start it to record activity and check permissions. \(HelperManager.shared.statusText)."
-                             : "Accessibility is listed under TokieHelper; Automation may appear under Tokie or TokieHelper.")
-                    } icon: {
-                        Circle().fill(app.helper == nil ? Theme.red : Theme.green).frame(width: 9, height: 9)
-                    }
-                }
-            }
-
             if let s = status {
                 Section {
                     permRow("Accessibility", required: true,
@@ -128,9 +102,27 @@ struct PermissionsTab: View {
                         Spacer()
                     }
                 }
+            } else {
+                Section {
+                    LabeledContent {
+                        Button("Start Helper") {
+                            HelperManager.shared.launchDirectly()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { app.refreshHelper() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } label: {
+                        Text("TokieHelper isn’t running")
+                        Text("Start it to check permissions. \(HelperManager.shared.statusText).")
+                    }
+                }
             }
         }
         .task(id: app.helper != nil) { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Picks up permission changes made in System Settings.
+            guard app.helper != nil, !loading else { return }
+            Task { await load() }
+        }
     }
 
     private func permRow(_ name: String, required: Bool, _ why: String, _ st: PermissionState,
