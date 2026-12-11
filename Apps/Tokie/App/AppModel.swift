@@ -37,6 +37,8 @@ final class AppModel: ObservableObject {
     }
 
     @Published var settingsTab: SettingsTab = .permissions
+    /// Whether the main window is on screen; decides if SwiftUI may route tokie:// URLs to it.
+    @Published var isMainWindowOpen = false
     @Published var reviewScope: ReviewScope =
         ReviewScope(rawValue: UserDefaults.standard.string(forKey: "reviewScope") ?? "") ?? .week {
         didSet { UserDefaults.standard.set(reviewScope.rawValue, forKey: "reviewScope") }

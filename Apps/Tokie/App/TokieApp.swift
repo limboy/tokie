@@ -15,6 +15,11 @@ struct TokieApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 880)
+        // tokie:// URLs are handled by AppDelegate. While the main window is open, keep SwiftUI
+        // from also routing them here: it re-presents the window (flickering it behind and in
+        // front of other apps) before Settings opens. When the window isn't open (e.g. a URL
+        // launches the app), let the scene match so SwiftUI creates it.
+        .handlesExternalEvents(matching: model.isMainWindowOpen ? [] : ["*"])
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
@@ -155,8 +160,14 @@ struct RootView: View {
                     }
             }
         }
-        .onAppear { appDelegate.register(model: model, source: "main") { openSettings() } }
-        .onDisappear { appDelegate.unregister(source: "main") }
+        .onAppear {
+            model.isMainWindowOpen = true
+            appDelegate.register(model: model, source: "main") { openSettings() }
+        }
+        .onDisappear {
+            model.isMainWindowOpen = false
+            appDelegate.unregister(source: "main")
+        }
     }
 }
 
