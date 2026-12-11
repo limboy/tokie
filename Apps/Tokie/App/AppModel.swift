@@ -27,7 +27,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// How much of the calendar the main window shows at once.
+    enum ReviewScope: String, CaseIterable, Identifiable {
+        case week = "Week", month = "Month"
+        var id: String { rawValue }
+        /// "week" / "month", for labels like "Previous week".
+        var noun: String { rawValue.lowercased() }
+        var granularity: Calendar.Component { self == .week ? .weekOfYear : .month }
+    }
+
     @Published var settingsTab: SettingsTab = .permissions
+    @Published var reviewScope: ReviewScope =
+        ReviewScope(rawValue: UserDefaults.standard.string(forKey: "reviewScope") ?? "") ?? .week {
+        didSet { UserDefaults.standard.set(reviewScope.rawValue, forKey: "reviewScope") }
+    }
     @Published var reviewDay = Calendar.current.startOfDay(for: Date())
     /// App or site picked on the timeline or inspector: the timeline highlights only its activity.
     @Published var focus: UsageKey?
@@ -79,17 +92,35 @@ final class AppModel: ObservableObject {
 
     // MARK: Navigation
 
-    /// Whether the main window is showing the week that contains today (there's nothing to see after it).
-    var isShowingCurrentWeek: Bool {
-        Calendar.current.isDate(reviewDay, equalTo: Date(), toGranularity: .weekOfYear)
+    /// Whether the main window is showing the week or month that contains today (there's nothing to see after it).
+    var isShowingCurrentPeriod: Bool {
+        Calendar.current.isDate(reviewDay, equalTo: Date(), toGranularity: reviewScope.granularity)
     }
 
-    func shiftWeek(_ n: Int) {
-        guard n < 0 || !isShowingCurrentWeek else { return }
-        reviewDay = Calendar.current.date(byAdding: .day, value: n * 7, to: reviewDay) ?? reviewDay
+    /// Step back or forward by whole weeks or months, never past the current one.
+    func shiftPeriod(_ n: Int) {
+        guard n < 0 || !isShowingCurrentPeriod else { return }
+        let cal = Calendar.current
+        let next = switch reviewScope {
+        case .week: cal.date(byAdding: .day, value: n * 7, to: reviewDay)
+        case .month: cal.date(byAdding: .month, value: n, to: DayRange.month(containing: reviewDay).start)
+        }
+        reviewDay = next.map { min(cal.startOfDay(for: $0), cal.startOfDay(for: Date())) } ?? reviewDay
     }
 
-    func showCurrentWeek() { reviewDay = Calendar.current.startOfDay(for: Date()) }
+    func showCurrentPeriod() { reviewDay = Calendar.current.startOfDay(for: Date()) }
+
+    /// Switch between Week and Month, keeping the same stretch of time in view.
+    func setScope(_ scope: ReviewScope) {
+        guard scope != reviewScope else { return }
+        reviewScope = scope
+    }
+
+    /// Open the week containing `day` (e.g. from a day picked in Month view).
+    func showWeek(containing day: Date) {
+        reviewDay = Calendar.current.startOfDay(for: day)
+        reviewScope = .week
+    }
 
     // MARK: Loading
 
@@ -149,7 +180,7 @@ final class AppModel: ObservableObject {
 
     // MARK: URL scheme
 
-    /// tokie://open?view=review|settings|reports · tokie://pause?minutes=30 · tokie://resume
+    /// tokie://open?view=week|month|settings|reports · tokie://pause?minutes=30 · tokie://resume
     func handle(url: URL, openSettings: () -> Void) {
         guard url.scheme == "tokie" else { return }
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -158,7 +189,11 @@ final class AppModel: ObservableObject {
         switch url.host ?? "" {
         case "open":
             if let v = q["view"] {
-                if v == "settings" {
+                if v == "week" || v == "review" {
+                    reviewScope = .week
+                } else if v == "month" {
+                    reviewScope = .month
+                } else if v == "settings" {
                     openSettings()
                 } else if v == "reports" {
                     settingsTab = .reports

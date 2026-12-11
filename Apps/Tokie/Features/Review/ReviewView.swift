@@ -6,14 +6,21 @@ struct ReviewView: View {
     @Environment(\.openSettings) private var openSettings
     @StateObject private var vm = ReviewModel()
 
-    private struct LoadKey: Hashable { var day: Date; var version: Int }
+    private struct LoadKey: Hashable { var day: Date; var scope: AppModel.ReviewScope; var version: Int }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Theme.border).frame(height: 1)
             HStack(spacing: 0) {
-                timeline
+                Group {
+                    switch vm.scope {
+                    case .week: timeline
+                    case .month: MonthCalendar(vm: vm)
+                    }
+                }
+                .id(vm.scope)
+                .transition(.opacity)
                 Rectangle().fill(Theme.border).frame(width: 1)
                 InspectorView(vm: vm)
                     .frame(width: 320)
@@ -28,9 +35,13 @@ struct ReviewView: View {
         }
         .onAppear { vm.attach(app) }
         .onChange(of: app.focus) { _, _ in vm.selection = nil }
-        .task(id: LoadKey(day: app.reviewDay, version: app.dataVersion)) {
+        // Switching to Week while a day is picked opens the week around that day.
+        .onChange(of: app.reviewScope) { _, scope in
+            if scope == .week, case .day(let d) = vm.selection { app.reviewDay = d }
+        }
+        .task(id: LoadKey(day: app.reviewDay, scope: app.reviewScope, version: app.dataVersion)) {
             vm.attach(app)
-            vm.load()
+            withAnimation(.easeOut(duration: 0.15)) { vm.load() }
         }
     }
 
@@ -38,21 +49,23 @@ struct ReviewView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
+            let noun = app.reviewScope.noun
             HStack(spacing: 4) {
-                IconButton(systemName: "chevron.left", label: "Previous week", help: "Previous week (⌘[)") { shiftWeek(-1) }
-                Button("This week") { app.showCurrentWeek() }
+                IconButton(systemName: "chevron.left", label: "Previous \(noun)", help: "Previous \(noun) (⌘[)") { app.shiftPeriod(-1) }
+                Button("This \(noun)") { app.showCurrentPeriod() }
                     .buttonStyle(SmallBorderedButtonStyle())
-                    .disabled(app.isShowingCurrentWeek)
-                    .help("Jump to this week (⌘T)")
-                IconButton(systemName: "chevron.right", label: "Next week", help: "Next week (⌘])") { shiftWeek(1) }
-                    .disabled(app.isShowingCurrentWeek)
+                    .disabled(app.isShowingCurrentPeriod)
+                    .help("Jump to this \(noun) (⌘T)")
+                IconButton(systemName: "chevron.right", label: "Next \(noun)", help: "Next \(noun) (⌘])") { app.shiftPeriod(1) }
+                    .disabled(app.isShowingCurrentPeriod)
             }
-            Text(vm.range.map(DateText.range) ?? DateText.long(app.reviewDay))
+            Text(title)
                 .font(.system(size: 18, weight: .bold)).tracking(-0.2)
                 .lineLimit(1)
                 .allowsHitTesting(false)
             Spacer(minLength: 8)
             if let key = app.focus { focusChip(key) }
+            ScopePicker()
             TrackingStatusPill()
             IconButton(systemName: "gearshape", label: "Settings", help: "Settings (⌘,)") { openSettings() }
         }
@@ -83,7 +96,10 @@ struct ReviewView: View {
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.accentBorder))
     }
 
-    private func shiftWeek(_ n: Int) { app.shiftWeek(n) }
+    private var title: String {
+        guard let range = vm.range else { return DateText.long(app.reviewDay) }
+        return vm.scope == .month ? DateText.monthYear(range.start) : DateText.range(range)
+    }
 
     // MARK: Week Charts
 

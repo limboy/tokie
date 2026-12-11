@@ -188,6 +188,7 @@ enum DateText {
     private static let shortF = formatter("MMMd")
     private static let weekdayF = formatter("EEE")
     private static let dayMonthYearF = formatter("MMMdyyyy")
+    private static let monthYearF = formatter("MMMMyyyy")
     private static let timeF: DateFormatter = {
         let f = DateFormatter()
         f.locale = .autoupdatingCurrent
@@ -200,6 +201,8 @@ enum DateText {
     static func long(_ d: Date) -> String { longF.string(from: d) }
     /// "Dec 8"
     static func short(_ d: Date) -> String { shortF.string(from: d) }
+    /// "December 2026"
+    static func monthYear(_ d: Date) -> String { monthYearF.string(from: d) }
     /// "Tue"
     static func weekdayShort(_ d: Date) -> String { weekdayF.string(from: d) }
     /// "3:05 PM" or "15:05", following the user's clock setting.

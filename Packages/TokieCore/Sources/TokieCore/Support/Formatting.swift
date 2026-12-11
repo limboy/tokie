@@ -84,6 +84,15 @@ public struct DayRange: Sendable, Hashable {
         return days(endingOn: date, count: 7, calendar: calendar)
     }
 
+    /// The calendar month (first day through last day) containing `date`.
+    public static func month(containing date: Date, calendar: Calendar = .current) -> DayRange {
+        if let iv = calendar.dateInterval(of: .month, for: date) {
+            return DayRange(start: iv.start, end: iv.end)
+        }
+        let start = calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? calendar.startOfDay(for: date)
+        return DayRange(start: start, end: calendar.date(byAdding: .month, value: 1, to: start)!)
+    }
+
     public var days: [DayRange] {
         var out: [DayRange] = []
         var cur = start

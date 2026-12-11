@@ -37,7 +37,7 @@ struct InspectorView: View {
         switch vm.selection {
         case .hour(let d, let h): "hour-\(d.timeIntervalSince1970)-\(h)"
         case .day(let d): "day-\(d.timeIntervalSince1970)"
-        case nil: app.focus.map { "focus-\($0.isSite ? "site" : "app")-\($0.label)" } ?? "week"
+        case nil: app.focus.map { "focus-\($0.isSite ? "site" : "app")-\($0.label)" } ?? "summary-\(vm.scope.noun)"
         }
     }
 
@@ -62,7 +62,7 @@ struct InspectorView: View {
     }
 }
 
-/// Small "‹ Week" link that steps back out of a day, hour or highlighted app.
+/// Small "‹ Week summary" link that steps back out of a day, hour or highlighted app.
 private struct BackLink: View {
     let title: String
     let action: () -> Void
@@ -127,7 +127,7 @@ private struct DetailList: View {
     }
 }
 
-/// A list of apps or sites; clicking one highlights it across the week.
+/// A list of apps or sites; clicking one highlights it across the week or month.
 private struct UsageList: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
@@ -140,7 +140,7 @@ private struct UsageList: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(items) { s in
                 UsageRow(stat: s, top: top, weight: weight, caption: caption(s),
-                         help: "Highlight \(s.key.label) across the week") {
+                         help: "Highlight \(s.key.label) across the \(vm.scope.noun)") {
                     vm.selection = nil
                     app.focus = s.key
                 }
@@ -151,24 +151,26 @@ private struct UsageList: View {
 
 // MARK: - Nothing selected
 
-/// The visible week's apps; click one to highlight it across the week.
+/// The visible week's or month's apps; click one to highlight it across the range.
 struct RangeSummary: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
 
     var body: some View {
         let items = Array((vm.usage?.apps ?? []).prefix(12))
+        let noun = vm.scope.noun
+        let current = app.isShowingCurrentPeriod
         VStack(alignment: .leading, spacing: 14) {
-            InspectorHeader(section: app.isShowingCurrentWeek ? "This week" : "Week", subtitle: nil) {
+            InspectorHeader(section: current ? "This \(noun)" : vm.scope.rawValue, subtitle: nil) {
                 Text(DurationFormat.compact(vm.trackedSeconds) + " tracked").font(Theme.figures(16, weight: .bold))
             }
             if items.isEmpty {
-                EmptyNote(text: app.isShowingCurrentWeek
-                    ? "Nothing recorded yet this week. Tokie records the app and window in front while TokieHelper runs."
-                    : "Nothing was recorded this week.")
+                EmptyNote(text: current
+                    ? "Nothing recorded yet this \(noun). Tokie records the app and window in front while TokieHelper runs."
+                    : "Nothing was recorded this \(noun).")
             } else {
                 UsageList(vm: vm, items: items)
-                Text("Click an app, a day or an hour for details.")
+                Text(vm.scope == .week ? "Click an app, a day or an hour for details." : "Click an app or a day for details.")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
         }
@@ -178,6 +180,7 @@ struct RangeSummary: View {
 // MARK: - Day & Hour
 
 struct DayInspector: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
     let dayStart: Date
 
@@ -185,10 +188,18 @@ struct DayInspector: View {
         let report = vm.dayReport(for: dayStart)
         let items = Array((report?.apps ?? []).prefix(12))
         VStack(alignment: .leading, spacing: 14) {
-            BackLink(title: "Week summary") { vm.selection = nil }
+            BackLink(title: "\(vm.scope.rawValue) summary") { vm.selection = nil }
             InspectorHeader(section: Calendar.current.isDateInToday(dayStart) ? "Today" : "Day",
                             subtitle: "\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked") {
                 Text(DateText.long(dayStart)).font(.system(size: 16, weight: .bold))
+            }
+            if vm.scope == .month {
+                Button { app.showWeek(containing: dayStart) } label: {
+                    Label("Show hours in Week view", systemImage: "chart.bar.xaxis")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(SmallBorderedButtonStyle())
+                .help("Open the week around \(DateText.short(dayStart)) (⌘1)")
             }
             if items.isEmpty {
                 EmptyNote(text: "Nothing tracked on this day.")
@@ -208,7 +219,7 @@ struct HourInspector: View {
         let report = vm.hourReport(dayStart: dayStart, hour: hour)
         let items = report?.apps ?? []
         VStack(alignment: .leading, spacing: 14) {
-            BackLink(title: "Week summary") { vm.selection = nil }
+            BackLink(title: "\(vm.scope.rawValue) summary") { vm.selection = nil }
             InspectorHeader(section: DateText.long(dayStart),
                             subtitle: "\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked") {
                 Text(DateText.hourSpan(hour)).font(Theme.figures(16, weight: .bold))
@@ -224,7 +235,7 @@ struct HourInspector: View {
 
 // MARK: - Focus
 
-/// One app or site over the visible week.
+/// One app or site over the visible week or month.
 struct UsageInspector: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
@@ -254,37 +265,47 @@ struct UsageInspector: View {
                 InspectorHeader(section: key.isSite ? "Website" : "App", subtitle: nil) {
                     UsageLabel(key: key, size: 16, weight: .bold)
                 }
-                EmptyNote(text: "No time here in this week.")
+                EmptyNote(text: "No time here in this \(vm.scope.noun).")
             }
         }
     }
 
-    /// Seven small columns: how much of each day went to this app or site.
+    /// One small column per day (seven in a week, up to 31 in a month): how much of each day went to this app or site.
     private var byDay: some View {
-        let days = vm.hourlyDays.map { d in
-            (start: d.day.start, seconds: d.hours.reduce(0.0) { acc, h in
-                acc + h.slices.filter { $0.matches(key) }.reduce(0.0) { $0 + $1.seconds }
-            })
-        }
+        let days = vm.hourlyDays.map { d in (start: d.day.start, seconds: vm.seconds(of: key, in: d)) }
         let top = max(1, days.map(\.seconds).max() ?? 1)
         let color = Theme.usage(key)
+        let isMonth = vm.scope == .month
+        let radius: CGFloat = isMonth ? 1.5 : 3
         return VStack(alignment: .leading, spacing: 8) {
             SectionLabel("By day")
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(alignment: .bottom, spacing: isMonth ? 2 : 6) {
                 ForEach(days, id: \.start) { d in
+                    let today = Calendar.current.isDateInToday(d.start)
+                    let dayNum = Calendar.current.component(.day, from: d.start)
                     VStack(spacing: 4) {
                         ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 3).fill(Theme.track)
+                            RoundedRectangle(cornerRadius: radius).fill(Theme.track)
                             if d.seconds > 0 {
-                                RoundedRectangle(cornerRadius: 3).fill(color)
+                                RoundedRectangle(cornerRadius: radius).fill(color)
                                     .frame(height: max(3, 44 * d.seconds / top))
                             }
                         }
                         .frame(height: 44)
+                        .overlay(alignment: .bottom) {
+                            if isMonth && today {
+                                Rectangle().fill(Theme.accent).frame(height: 2).offset(y: 3)
+                            }
+                        }
                         .opacity(d.start > vm.now ? 0.45 : 1)
-                        Text(DateText.weekdayShort(d.start))
-                            .font(.system(size: 10, weight: Calendar.current.isDateInToday(d.start) ? .semibold : .regular))
-                            .foregroundStyle(Calendar.current.isDateInToday(d.start) ? Theme.accent : Theme.muted)
+                        // A month labels the 1st and every seventh day after it; a week labels every weekday.
+                        // Overlaid so a month's day numbers never widen their thin column.
+                        Color.clear.frame(height: 13).overlay(alignment: .top) {
+                            Text(isMonth ? ((dayNum - 1) % 7 == 0 ? "\(dayNum)" : "") : DateText.weekdayShort(d.start))
+                                .font(.system(size: 10, weight: today && !isMonth ? .semibold : .regular).monospacedDigit())
+                                .foregroundStyle(today && !isMonth ? Theme.accent : Theme.muted)
+                                .fixedSize()
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())

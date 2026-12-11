@@ -202,7 +202,13 @@ extension HelperAppDelegate: StatusItemActions {
         if let path, let url = URL(string: "tokie://\(path)") {
             let cfg = NSWorkspace.OpenConfiguration()
             if appURL.pathExtension == "app" {
-                NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: cfg)
+                NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: cfg) { _, error in
+                    guard let error else { return }
+                    NSLog("TokieHelper: failed to open %@ via %@: %@", url.absoluteString, appURL.path, error.localizedDescription)
+                    DispatchQueue.main.async {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
             } else {
                 NSWorkspace.shared.open(url)
             }

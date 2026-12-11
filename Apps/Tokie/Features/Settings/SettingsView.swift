@@ -371,7 +371,7 @@ struct TrackingTab: View {
         .confirmationDialog("Load the sample week?", isPresented: $confirmSample) {
             Button("Load Sample Data") {
                 app.write { try SampleData.seedDemoWeek($0) }
-                app.showCurrentWeek()
+                app.showCurrentPeriod()
             }
         } message: {
             Text("Adds a full workday of activity for today and lighter activity for the previous six days. Your own data is kept.")

@@ -9,10 +9,9 @@ struct TokieApp: App {
 
     var body: some Scene {
         Window("Tokie", id: "main") {
-            RootView()
+            RootView(appDelegate: appDelegate)
                 .environmentObject(model)
                 .frame(minWidth: 880, minHeight: 680)
-                .onAppear { appDelegate.model = model }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 880)
@@ -22,20 +21,25 @@ struct TokieApp: App {
                 CheckForUpdatesCommandView(updater: model.updater)
             }
             CommandMenu("Go") {
-                Button("Previous Week") { model.shiftWeek(-1) }
+                Button("Week") { model.setScope(.week) }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("Month") { model.setScope(.month) }
+                    .keyboardShortcut("2", modifiers: .command)
+                Divider()
+                Button("Previous \(model.reviewScope.rawValue)") { model.shiftPeriod(-1) }
                     .keyboardShortcut("[", modifiers: .command)
-                Button("Next Week") { model.shiftWeek(1) }
+                Button("Next \(model.reviewScope.rawValue)") { model.shiftPeriod(1) }
                     .keyboardShortcut("]", modifiers: .command)
-                    .disabled(model.isShowingCurrentWeek)
-                Button("This Week") { model.showCurrentWeek() }
+                    .disabled(model.isShowingCurrentPeriod)
+                Button("This \(model.reviewScope.rawValue)") { model.showCurrentPeriod() }
                     .keyboardShortcut("t", modifiers: .command)
-                    .disabled(model.isShowingCurrentWeek)
+                    .disabled(model.isShowingCurrentPeriod)
             }
         }
 
         // The standard macOS settings window: toolbar tabs, app menu "Settings…" (⌘,), sized per tab.
         Settings {
-            SettingsWindowRoot()
+            SettingsWindowRoot(appDelegate: appDelegate)
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
@@ -56,10 +60,12 @@ private struct CheckForUpdatesCommandView: View {
 private struct SettingsWindowRoot: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openSettings) private var openSettings
+    let appDelegate: AppDelegate
 
     var body: some View {
         SettingsView()
-            .onOpenURL { url in model.handle(url: url) { openSettings() } }
+            .onAppear { appDelegate.register(model: model, source: "settings") { openSettings() } }
+            .onDisappear { appDelegate.unregister(source: "settings") }
             .alert(item: $model.alert) { a in
                 Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
             }
@@ -69,20 +75,62 @@ private struct SettingsWindowRoot: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
+    private var openSettingsHandlers: [String: () -> Void] = [:]
+    private var pendingURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         HelperManager.shared.ensureRunning()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        pendingURLs.append(contentsOf: urls)
+        flushPendingURLs()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // Tracking lives in TokieHelper; closing the window can quit the viewer.
         true
     }
+
+    func register(model: AppModel, source: String, openSettings: @escaping () -> Void) {
+        self.model = model
+        openSettingsHandlers[source] = openSettings
+        flushPendingURLs()
+    }
+
+    func unregister(source: String) {
+        openSettingsHandlers.removeValue(forKey: source)
+    }
+
+    private func flushPendingURLs() {
+        guard let model, !openSettingsHandlers.isEmpty, !pendingURLs.isEmpty else { return }
+        let urls = pendingURLs
+        pendingURLs.removeAll()
+        // Defer one runloop turn so SwiftUI finishes ordering its own scene window before
+        // presenting Settings or Sparkle's updater dialog on top of it.
+        DispatchQueue.main.async { [weak self, weak model] in
+            MainActor.assumeIsolated {
+                guard let self, let model else { return }
+                for url in urls {
+                    model.handle(url: url) { [weak self] in
+                        self?.openSettingsWindow()
+                    }
+                }
+            }
+        }
+    }
+
+    private func openSettingsWindow() {
+        let open = openSettingsHandlers["main"] ?? openSettingsHandlers.values.first
+        open?()
+    }
 }
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openSettings) private var openSettings
+    let appDelegate: AppDelegate
 
     var body: some View {
         Group {
@@ -107,7 +155,8 @@ struct RootView: View {
                     }
             }
         }
-        .onOpenURL { url in model.handle(url: url) { openSettings() } }
+        .onAppear { appDelegate.register(model: model, source: "main") { openSettings() } }
+        .onDisappear { appDelegate.unregister(source: "main") }
     }
 }
 

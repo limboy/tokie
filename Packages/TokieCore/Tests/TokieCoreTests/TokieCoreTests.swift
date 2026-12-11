@@ -325,6 +325,32 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         }
     }
 
+    @Test func monthRangeCoversTheWholeCalendarMonth() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let fmt = DateFormatter()
+        fmt.calendar = cal
+        fmt.timeZone = cal.timeZone
+        fmt.dateFormat = "yyyy-MM-dd"
+
+        let cases: [(String, String, Int)] = [
+            ("2026-12-11", "2026-12-01", 31),
+            ("2026-12-31", "2026-12-01", 31),
+            ("2027-01-01", "2027-01-01", 31),
+            ("2028-02-29", "2028-02-01", 29),
+            ("2026-11-30", "2026-11-01", 30),
+        ]
+        for (s, first, count) in cases {
+            let d = fmt.date(from: s)!
+            let m = DayRange.month(containing: d, calendar: cal)
+            #expect(m.start == fmt.date(from: first)!)
+            #expect(Int(m.duration / 86400) == count)
+            #expect(m.start <= d && d < m.end)
+            let next = DayRange.month(containing: m.end, calendar: cal)
+            #expect(m.end == next.start)
+        }
+    }
+
     @Test func hourlyDayUsageClipsHoursOverlapsAndFocus() {
         let h9: Double = 9 * 3600
         let h10: Double = 10 * 3600
