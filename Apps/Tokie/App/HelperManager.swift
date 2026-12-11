@@ -37,11 +37,30 @@ final class HelperManager {
         return Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     }
 
-    func ensureRunning() {
-        if devHome == nil, service.status != .enabled {
-            do { try service.register() } catch { NSLog("Tokie: helper registration failed: \(error.localizedDescription)") }
+    private static let registeredVersionKey = "helperAgentRegisteredVersion"
+
+    /// launchd keeps the job it was given at registration time. Once the app bundle has been replaced in place
+    /// (an update), that job can fail to spawn (EX_CONFIG) while `status` still says `.enabled`, so the helper
+    /// would no longer start at login. Re-register once per app build to give launchd a fresh job.
+    private func registerAgent() async {
+        guard devHome == nil else { return }
+        let defaults = UserDefaults.standard
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if service.status == .enabled, defaults.string(forKey: Self.registeredVersionKey) != build {
+            do { try await service.unregister() } catch { NSLog("Tokie: helper unregistration failed: \(error.localizedDescription)") }
         }
+        guard service.status != .enabled else { return }
+        do {
+            try service.register()
+            defaults.set(build, forKey: Self.registeredVersionKey)
+        } catch {
+            NSLog("Tokie: helper registration failed: \(error.localizedDescription)")
+        }
+    }
+
+    func ensureRunning() {
         Task {
+            await registerAgent()
             let client = ControlSocketClient(timeout: 2)
             var status = try? await client.callAsync("ping", as: HelperStatus.self)
             if status == nil {
