@@ -299,9 +299,29 @@ struct TrackingTab: View {
     @State private var s = TokieSettings()
     @State private var loaded = false
     @State private var confirmSample = false
+    @StateObject private var launchAtLogin = LaunchAtLogin()
 
     var body: some View {
         SettingsForm {
+            Section {
+                Toggle(isOn: Binding(get: { launchAtLogin.isEnabled }, set: { launchAtLogin.setEnabled($0) })) {
+                    Text("Open Tokie at login")
+                    Text("Tracking starts at login either way; this also opens the Tokie window.")
+                }
+                if launchAtLogin.requiresApproval {
+                    LabeledContent {
+                        Button("Login Items…") { launchAtLogin.openLoginItemsSettings() }
+                    } label: {
+                        Text("Needs approval")
+                        Text("Allow Tokie in System Settings › General › Login Items.")
+                    }
+                }
+            } header: {
+                Text("Startup")
+            } footer: {
+                if let error = launchAtLogin.error { Text(error).foregroundStyle(.secondary) }
+            }
+
             Section {
                 Picker(selection: Binding(
                     get: { [5, 15, 30].min(by: { abs($0 - s.idleThresholdMinutes) < abs($1 - s.idleThresholdMinutes) }) ?? 5 },
@@ -367,7 +387,14 @@ struct TrackingTab: View {
             }
         }
         .toggleStyle(.switch)
-        .onAppear { if !loaded { s = app.settings; loaded = true } }
+        .onAppear {
+            if !loaded { s = app.settings; loaded = true }
+            launchAtLogin.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Picks up changes made in System Settings › Login Items.
+            launchAtLogin.refresh()
+        }
         .confirmationDialog("Load the sample week?", isPresented: $confirmSample) {
             Button("Load Sample Data") {
                 app.write { try SampleData.seedDemoWeek($0) }
