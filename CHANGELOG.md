@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 - Added a Privacy tab in Settings to see, add and turn off the apps, websites and window titles Tokie leaves out. You can also right-click an app or website in the main window to stop recording it and, if you like, delete its past activity.
 - Added search (⌘F) across the apps, websites and window titles of the visible week or month.
 - Added a Websites tab next to Apps in summaries, and a way to show the full list instead of the first 12.
