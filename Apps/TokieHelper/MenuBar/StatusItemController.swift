@@ -53,11 +53,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
         let statusTitle = snap.paused
             ? (snap.pausedUntil.map { "Paused until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Paused")
-            : "Tracking"
+            : snap.idle ? "Idle" : snap.app.map { "Tracking \($0)" } ?? "Tracking"
         menu.addItem(disabledItem(statusTitle))
 
         if let report = try? store.usage(DayRange.day(containing: Date())) {
+            menu.addItem(.separator())
             menu.addItem(disabledItem("Today: \(DurationFormat.compact(report.trackedSeconds))"))
+            for stat in report.apps.prefix(3) {
+                let line = disabledItem("\(stat.key.label)  \(DurationFormat.compact(stat.seconds))")
+                line.image = Self.appIcon(report.bundleIds[stat.key.label])
+                menu.addItem(line)
+            }
         }
 
         menu.addItem(.separator())
@@ -71,6 +77,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             submenu.autoenablesItems = false
             submenu.addItem(actionItem("For 15 Minutes", action: #selector(pause15Minutes)))
             submenu.addItem(actionItem("For 1 Hour", action: #selector(pause1Hour)))
+            submenu.addItem(actionItem("Until Tomorrow", action: #selector(pauseUntilTomorrow)))
             submenu.addItem(actionItem("Until Resumed", action: #selector(pauseUntilResumed)))
             pauseItem.submenu = submenu
             menu.addItem(pauseItem)
@@ -85,6 +92,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         menu.addItem(actionItem("Quit TokieHelper", action: #selector(quitHelper), keyEquivalent: "q"))
+    }
+
+    private static func appIcon(_ bundleId: String?) -> NSImage? {
+        guard let bundleId, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        icon.size = NSSize(width: 16, height: 16)
+        return icon
     }
 
     private func disabledItem(_ title: String) -> NSMenuItem {
@@ -109,6 +123,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func pause1Hour() {
         actions?.pause(minutes: 60)
+    }
+
+    @objc private func pauseUntilTomorrow() {
+        actions?.pause(minutes: DayRange.minutesLeftToday())
     }
 
     @objc private func pauseUntilResumed() {

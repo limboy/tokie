@@ -46,7 +46,11 @@ public enum SessionSlicer {
 /// Not thread-safe: the helper drives it from one serial queue.
 public final class ActivityRecorder {
     struct Current {
+        /// What gets stored: `observed`, minus the title and path when a rule redacts them.
         var sample: ActivitySample
+        /// What the collector reported. New observations are compared with this, so a redacted window
+        /// (whose stored title is empty) still extends one row instead of starting a new one every second.
+        var observed: ActivitySample
         var startAt: Double
         var lastSeenAt: Double
         /// Row being extended, and that row's start.
@@ -76,11 +80,20 @@ public final class ActivityRecorder {
         self.engine = RuleEngine(rules: try store.rules())
     }
 
+    /// Pick up edited rules. If the window in front is now treated differently, its row ends here and the next
+    /// observation starts afresh, so a new exclusion applies at once rather than at the next window switch.
     public func reloadRules() throws {
         engine = RuleEngine(rules: try store.rules())
+        guard let cur = current else { return }
+        let exclusion = engine.exclusion(for: Self.context(cur.observed, at: cur.startAt))
+        guard cur.dropped != (exclusion == .drop) || cur.redacted != (exclusion == .redactTitle) else { return }
+        // Newly excluded: don't write the unsaved tail, which still carries the old title.
+        if exclusion == nil { try flush() }
+        current = nil
     }
 
-    public var currentSample: ActivitySample? { current?.sample }
+    /// What is being recorded right now; nil when nothing is, or when the app in front is excluded.
+    public var currentSample: ActivitySample? { current.flatMap { $0.dropped ? nil : $0.sample } }
     public var currentProjectId: Int64? { current?.projectId }
     public var currentStartAt: Double? { current?.startAt }
 
@@ -89,7 +102,7 @@ public final class ActivityRecorder {
         let t = now.unix
         if let cur = current {
             let gap = t - cur.lastSeenAt
-            if let sample, sample.sameContext(as: cur.sample), gap < mergeGapSeconds {
+            if let sample, sample.sameContext(as: cur.observed), gap < mergeGapSeconds {
                 current!.lastSeenAt = t
                 if t - lastFlush >= flushInterval { try flush() }
                 return
@@ -126,14 +139,18 @@ public final class ActivityRecorder {
         pathCache.removeAll()
     }
 
+    private static func context(_ sample: ActivitySample, at t: Double) -> RuleContext {
+        RuleContext(appKey: sample.appKey, bundleId: sample.bundleId, appName: sample.appName, title: sample.title,
+                    path: sample.path, domain: sample.domain, browserProfile: sample.browserProfile,
+                    timestamp: t, tzOffsetSeconds: TimeZone.current.secondsFromGMT())
+    }
+
     private func begin(_ sample: ActivitySample, at t: Double) throws {
-        let ctx = RuleContext(appKey: sample.appKey, bundleId: sample.bundleId, appName: sample.appName, title: sample.title,
-                              path: sample.path, domain: sample.domain, browserProfile: sample.browserProfile,
-                              timestamp: t, tzOffsetSeconds: TimeZone.current.secondsFromGMT())
+        let ctx = Self.context(sample, at: t)
         let exclusion = engine.exclusion(for: ctx)
         var s = sample
         if exclusion == .redactTitle { s.title = nil; s.path = nil }
-        current = Current(sample: s, startAt: t, lastSeenAt: t, rowId: nil, rowStart: t,
+        current = Current(sample: s, observed: sample, startAt: t, lastSeenAt: t, rowId: nil, rowStart: t,
                           projectId: exclusion == .drop ? nil : engine.classify(ctx),
                           dropped: exclusion == .drop, redacted: exclusion == .redactTitle)
     }

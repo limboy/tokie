@@ -32,13 +32,28 @@ struct CLI {
     func range() -> DayRange {
         let now = Date()
         if flag("week") { return DayRange.days(endingOn: now, count: 7) }
-        if let d = option("date").flatMap(TimeFormat.parseISODay) { return DayRange.day(containing: d) }
-        if let f = option("from").flatMap(TimeFormat.parseISODay) {
-            let t = option("to").flatMap(TimeFormat.parseISODay) ?? now
+        if let d = day("date") { return DayRange.day(containing: d) }
+        if let f = day("from") {
+            let t = day("to") ?? now
+            guard f <= t else { fail("--from must not be later than --to") }
             return DayRange(start: Calendar.current.startOfDay(for: f), end: DayRange.day(containing: t).end)
         }
-        if let days = option("days").flatMap(Int.init) { return DayRange.days(endingOn: now, count: max(1, days)) }
+        if given("to") { fail("--to needs --from") }
+        if given("days") {
+            guard let days = option("days").flatMap(Int.init), (1...36500).contains(days) else { fail("--days needs a whole number of days, such as --days 14") }
+            return DayRange.days(endingOn: now, count: days)
+        }
         return DayRange.day(containing: now)
+    }
+
+    private func given(_ name: String) -> Bool { args.contains { $0 == "--\(name)" || $0.hasPrefix("--\(name)=") } }
+
+    /// A date option, or nil when it wasn't given. A malformed date stops the command: quietly reporting on
+    /// today instead would look like a real answer.
+    private func day(_ name: String) -> Date? {
+        guard given(name) else { return nil }
+        guard let d = option(name).flatMap(TimeFormat.parseISODay) else { fail("--\(name) needs a date like 2026-12-08") }
+        return d
     }
 }
 
@@ -82,7 +97,8 @@ case "status":
         } else if s.idle {
             print("Idle")
         } else {
-            print("Tracking · " + [s.currentApp, s.currentTitle].compactMap { $0 }.joined(separator: " — "))
+            print((["Tracking"] + [[s.currentApp, s.currentTitle].compactMap { $0 }.joined(separator: " — ")].filter { !$0.isEmpty })
+                .joined(separator: " · "))
         }
     } else {
         print("TokieHelper is not running")
@@ -136,7 +152,11 @@ case "export":
 
 case "pause", "resume":
     var args: [String: String] = [:]
-    if command == "pause", let m = cli.positional.first { args["minutes"] = m }
+    // Not `positional`: "-5" would be taken for a flag, and the pause would become open-ended.
+    if command == "pause", let m = cli.args.dropFirst().first {
+        guard let minutes = Double(m), minutes.isFinite, minutes > 0 else { fail("pause takes a number of minutes, such as `tokie pause 30`") }
+        args["minutes"] = m
+    }
     do {
         _ = try ControlSocketClient().call(command, args, as: Empty.self)
         print(command == "pause" ? "Tracking paused" + (args["minutes"].map { " for \($0) min" } ?? "") : "Tracking resumed")

@@ -7,10 +7,12 @@ struct DayHourlyChart: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
     let dayUsage: HourlyDayUsage
+    let plotH: CGFloat
 
     @State private var hoveredHour: Int?
 
-    private static let plotH: CGFloat = 56
+    /// Height of everything in a row besides the plot: header, axis labels and padding.
+    static let chromeH: CGFloat = 16 + 3 + topHeadroom + axisLabelH + 10
     private static let topHeadroom: CGFloat = 7
     private static let axisLabelH: CGFloat = 15
     private static let yAxisW: CGFloat = 34
@@ -22,8 +24,7 @@ struct DayHourlyChart: View {
 
     /// Hours that have at least begun (all of them on past days, none on future days).
     private func hasStarted(_ hour: Int) -> Bool {
-        guard let start = Calendar.current.date(byAdding: .hour, value: hour, to: day.start) else { return true }
-        return start <= vm.now
+        dayUsage.hours[hour].startAt <= vm.now.unix
     }
     private var isDaySelected: Bool { vm.selection == .day(day.start) }
 
@@ -75,9 +76,11 @@ struct DayHourlyChart: View {
                     .font(Theme.figures(11, weight: .medium))
                     .foregroundStyle(dayUsage.totalSeconds > 0 ? Theme.ink3 : Theme.muted)
             }
+            .frame(height: 16)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isDaySelected ? .isSelected : [])
         .help(isDaySelected ? "Back to the week summary" : "Show \(DateText.long(day.start))")
         .padding(.trailing, Self.yAxisW)
     }
@@ -96,28 +99,34 @@ struct DayHourlyChart: View {
                     ForEach(0..<24, id: \.self) { h in
                         let bucket = dayUsage.hours[h]
                         Color.clear
-                            .frame(width: slotW, height: Self.topHeadroom + Self.plotH)
+                            .frame(width: slotW, height: Self.topHeadroom + plotH)
                             .contentShape(Rectangle())
                             .onHover { inside in
                                 if inside { hoveredHour = h } else if hoveredHour == h { hoveredHour = nil }
                             }
-                            .onTapGesture {
-                                guard hasStarted(h) else { return }
-                                let target = ReviewModel.Selection.hour(day.start, h)
-                                vm.selection = (vm.selection == target) ? nil : target
-                            }
+                            .onTapGesture { toggle(hour: h) }
                             .help(hasStarted(h) ? hourTooltip(bucket) : "")
+                            .accessibilityElement()
+                            .accessibilityLabel(hourTooltip(bucket))
+                            .accessibilityAddTraits(selectedHourInDay == h ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { toggle(hour: h) }
+                            .accessibilityHidden(bucket.totalSeconds == 0)
                     }
                 }
-                .frame(width: plotW, height: Self.topHeadroom + Self.plotH, alignment: .topLeading)
+                .frame(width: plotW, height: Self.topHeadroom + plotH, alignment: .topLeading)
             }
         }
-        .frame(height: Self.topHeadroom + Self.plotH + Self.axisLabelH)
+        .frame(height: Self.topHeadroom + plotH + Self.axisLabelH)
+    }
+
+    private func toggle(hour h: Int) {
+        guard hasStarted(h) else { return }
+        let target = ReviewModel.Selection.hour(day.start, h)
+        vm.selection = (vm.selection == target) ? nil : target
     }
 
     private func drawChart(in ctx: inout GraphicsContext, size: CGSize, plotW: CGFloat, slotW: CGFloat) {
         let originY = Self.topHeadroom
-        let plotH = Self.plotH
         let bottomY = originY + plotH
 
         // 1. Hover / selected hour column tint
@@ -189,20 +198,17 @@ struct DayHourlyChart: View {
 
         // 5. "Now" marker on today
         if isToday {
-            let elapsed = vm.now.timeIntervalSince(day.start) / 3600
-            if elapsed >= 0 && elapsed < 24 {
-                let x = (CGFloat(elapsed) * slotW).rounded() + 0.5
-                var line = Path()
-                line.move(to: CGPoint(x: x, y: originY))
-                line.addLine(to: CGPoint(x: x, y: bottomY))
-                ctx.stroke(line, with: .color(Theme.now.opacity(0.85)), lineWidth: 1)
-                ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: originY - 3, width: 6, height: 6)), with: .color(Theme.now))
-            }
+            let x = (CGFloat(vm.nowHour) * slotW).rounded() + 0.5
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: originY))
+            line.addLine(to: CGPoint(x: x, y: bottomY))
+            ctx.stroke(line, with: .color(Theme.now.opacity(0.85)), lineWidth: 1)
+            ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: originY - 3, width: 6, height: 6)), with: .color(Theme.now))
         }
 
         // 6. X-axis labels (00, 06, 12, 18)
         for h in stride(from: 0, through: 18, by: 6) {
-            let label = String(format: "%02d", h)
+            let label = DateText.hourTick(h)
             let x = CGFloat(h) * slotW + 4
             let text = Text(label).font(Theme.figures(10)).foregroundStyle(Theme.muted)
             ctx.draw(text, at: CGPoint(x: x, y: bottomY + 1), anchor: .topLeading)

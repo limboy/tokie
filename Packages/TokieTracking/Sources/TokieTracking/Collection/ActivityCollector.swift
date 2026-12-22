@@ -40,6 +40,10 @@ public final class ActivityCollector: @unchecked Sendable {
         self.recorder = try ActivityRecorder(store: store)
         self.settings = store.settings()
         self.idle = IdleMonitor(thresholdSeconds: Double(settings.idleThresholdMinutes * 60))
+        if let pause = store.pauseState() {
+            _paused = true
+            _pausedUntil = pause.until.map(Date.init(unix:))
+        }
     }
 
     // MARK: Lifecycle
@@ -116,6 +120,7 @@ public final class ActivityCollector: @unchecked Sendable {
         queue.async {
             self.lock.withLock { self._paused = paused; self._pausedUntil = paused ? until : nil }
             if paused { try? self.recorder.close() }
+            try? self.store.savePauseState(paused ? PauseState(until: until?.unix) : nil)
             DarwinNotifier.post(.trackingStateChanged)
         }
     }
@@ -156,6 +161,7 @@ public final class ActivityCollector: @unchecked Sendable {
     private func tickBody(_ now: Date) throws {
         if let until = lock.withLock({ _pausedUntil }), now >= until {
             lock.withLock { _paused = false; _pausedUntil = nil }
+            try? store.savePauseState(nil)
             DarwinNotifier.post(.trackingStateChanged)
         }
 

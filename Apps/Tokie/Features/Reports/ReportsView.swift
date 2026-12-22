@@ -18,6 +18,7 @@ struct ReportsView: View {
     @State private var report: UsageReport?
     @State private var format: ExportFormat = .markdown
     @State private var options = ExportOptions()
+    @State private var copied = false
 
     private var range: DayRange {
         let cal = Calendar.current
@@ -90,9 +91,12 @@ struct ReportsView: View {
 
             Section {
                 LabeledContent {
-                    Button("Export \(format.label)…", action: save)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!hasData)
+                    HStack(spacing: 8) {
+                        Button(copied ? "Copied" : "Copy", action: copy)
+                        Button("Export \(format.label)…", action: save)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .disabled(!hasData)
                 } label: {
                     Text(DateText.range(range))
                     Text(summaryText)
@@ -116,6 +120,15 @@ struct ReportsView: View {
             activities = loaded
             report = UsageReport.compute(range: range, activities: loaded)
         }
+    }
+
+    private func copy() {
+        guard let report else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Exporter.export(format: format, report: report, activities: activities, options: options),
+                                       forType: .string)
+        copied = true
+        Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
     }
 
     private func save() {

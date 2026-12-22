@@ -13,13 +13,14 @@ struct AppAlert: Identifiable {
 @MainActor
 final class AppModel: ObservableObject {
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case permissions = "Permissions", tracking = "Tracking", reports = "Reports", cli = "CLI", updates = "Updates"
+        case permissions = "Permissions", tracking = "Tracking", privacy = "Privacy", reports = "Reports", cli = "CLI", updates = "Updates"
         var id: String { rawValue }
 
         var systemImage: String {
             switch self {
             case .permissions: "hand.raised"
             case .tracking: "clock"
+            case .privacy: "eye.slash"
             case .reports: "chart.bar.xaxis"
             case .cli: "terminal"
             case .updates: "arrow.down.circle"
@@ -51,6 +52,12 @@ final class AppModel: ObservableObject {
     /// False until the first ping finishes, so the UI doesn't flash "Not tracking" on launch.
     @Published var helperChecked = false
     @Published var alert: AppAlert?
+    /// Accessibility as TokieHelper sees it; nil until it has answered.
+    @Published var accessibility: PermissionState?
+    /// Bumped by Find (⌘F) to move the keyboard to the search field.
+    @Published var searchRequests = 0
+    /// App or website the user asked never to record, waiting for confirmation.
+    @Published var pendingExclusion: UsageKey?
     /// Bumped whenever the database changes (here or in another process) so screens reload.
     @Published var dataVersion = 0
     @Published var settings = TokieSettings()
@@ -112,6 +119,12 @@ final class AppModel: ObservableObject {
 
     func showCurrentPeriod() { reviewDay = Calendar.current.startOfDay(for: Date()) }
 
+    /// Show the week or month around `day`; days still to come show the current one.
+    func showDay(_ day: Date) {
+        let cal = Calendar.current
+        reviewDay = min(cal.startOfDay(for: day), cal.startOfDay(for: Date()))
+    }
+
     /// Switch between Week and Month, keeping the same stretch of time in view.
     func setScope(_ scope: ReviewScope) {
         guard scope != reviewScope else { return }
@@ -140,11 +153,20 @@ final class AppModel: ObservableObject {
                 let s = try await ControlSocketClient(timeout: 2).callAsync("ping", as: HelperStatus.self)
                 helper = s
                 helperError = nil
+                if accessibility == nil { refreshPermissions() }
             } catch {
                 helper = nil
                 helperError = error.localizedDescription
             }
             helperChecked = true
+        }
+    }
+
+    /// Ask TokieHelper which permissions it has; the app's own answer would be about the wrong process.
+    func refreshPermissions() {
+        Task {
+            guard let s = try? await ControlSocketClient(timeout: 4).callAsync("permission_status", as: PermissionStatus.self) else { return }
+            accessibility = s.accessibility
         }
     }
 
@@ -165,6 +187,31 @@ final class AppModel: ObservableObject {
 
     func saveSettings(_ s: TokieSettings) {
         write(.settingsChanged) { try $0.saveSettings(s) }
+    }
+
+    // MARK: Exclusions
+
+    /// Stop recording whatever `rule` matches and, if asked, remove what was already recorded.
+    func addExclusion(_ rule: Rule, deleteHistory: Bool = false) {
+        guard let saved = write(.rulesChanged, { try $0.addExclusion(rule) }) else { return }
+        if deleteHistory { applyToHistory(saved) }
+    }
+
+    /// Delete (or strip the titles of) everything already recorded that `rule` matches.
+    func applyToHistory(_ rule: Rule) {
+        Task {
+            // Let the helper drop the window in front first, so it can't write it back.
+            _ = try? await ControlSocketClient().callAsync("reload_rules", as: Empty.self)
+            guard write(.dataChanged, { try BatchReclassifier.applyExclusionToHistory(rule, $0.db) }) != nil else { return }
+            // Then purge the titles and addresses only those rows used.
+            _ = try? await ControlSocketClient().callAsync("dictionary_gc", as: [String: String].self)
+        }
+    }
+
+    func exclude(_ key: UsageKey, deleteHistory: Bool) {
+        guard let rule = Rule.exclusion(key.isSite ? .site : .app, key.label) else { return }
+        if focus == key { focus = nil }
+        addExclusion(rule, deleteHistory: deleteHistory)
     }
 
     // MARK: Helper control
@@ -200,12 +247,15 @@ final class AppModel: ObservableObject {
                 } else if v == "reports" {
                     settingsTab = .reports
                     openSettings()
+                } else if v == "privacy" {
+                    settingsTab = .privacy
+                    openSettings()
                 } else if v == "updates" {
                     settingsTab = .updates
                     openSettings()
                 }
             }
-            if let d = q["date"], let day = TimeFormat.parseISODay(d) { reviewDay = day }
+            if let d = q["date"], let day = TimeFormat.parseISODay(d) { showDay(day) }
         case "pause":
             helperCall("pause", q["minutes"].map { ["minutes": $0] } ?? [:])
         case "resume":

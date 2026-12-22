@@ -11,7 +11,7 @@ struct TokieApp: App {
         Window("Tokie", id: "main") {
             RootView(appDelegate: appDelegate)
                 .environmentObject(model)
-                .frame(minWidth: 880, minHeight: 680)
+                .frame(minWidth: 940, minHeight: 680)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 880)
@@ -24,6 +24,10 @@ struct TokieApp: App {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommandView(updater: model.updater)
+            }
+            CommandGroup(after: .textEditing) {
+                Button("Find…") { model.searchRequests += 1 }
+                    .keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Go") {
                 Button("Week") { model.setScope(.week) }

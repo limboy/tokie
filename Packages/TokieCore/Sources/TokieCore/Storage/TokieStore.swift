@@ -122,6 +122,25 @@ public struct TokieStore: Sendable {
         }
     }
 
+    /// Privacy exclusions only, in evaluation order.
+    public func exclusions() throws -> [Rule] { try rules().filter(\.isExclusion) }
+
+    /// Add an exclusion, or switch an identical one back on instead of duplicating it.
+    @discardableResult
+    public func addExclusion(_ rule: Rule) throws -> Rule {
+        if var same = try exclusions().first(where: { $0.hasSameEffect(as: rule) }) {
+            guard !same.isEnabled else { return same }
+            same.isEnabled = true
+            return try save(same)
+        }
+        return try save(rule)
+    }
+
+    /// Names of every app seen so far, for picking one to exclude.
+    public func applicationNames() throws -> [String] {
+        try db.read { try String.fetchAll($0, sql: "SELECT DISTINCT display_name FROM applications ORDER BY display_name COLLATE NOCASE") }
+    }
+
     // MARK: Activities
 
     static let activitySelect = """
@@ -224,6 +243,20 @@ public struct TokieStore: Sendable {
         }
     }
 
+    /// The pause in effect, so a helper restart (reboot, update) doesn't silently resume tracking.
+    /// A timed pause that has run out counts as not paused.
+    public func pauseState(now: Date = Date()) -> PauseState? {
+        guard let json = try? metadata(PauseState.metadataKey),
+              let p = try? JSONDecoder().decode(PauseState.self, from: Data(json.utf8)) else { return nil }
+        if let until = p.until, until <= now.unix { return nil }
+        return p
+    }
+
+    public func savePauseState(_ p: PauseState?) throws {
+        let json = try p.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+        try setMetadata(PauseState.metadataKey, json)
+    }
+
     public func settings() -> TokieSettings {
         guard let json = try? metadata(TokieSettings.metadataKey),
               let s = try? JSONDecoder().decode(TokieSettings.self, from: Data(json.utf8)) else { return TokieSettings() }
@@ -264,6 +297,13 @@ public struct TokieStore: Sendable {
         }
         UsagePalette.apply(merged ?? UsagePalette.assigning(names, to: known))
     }
+}
+
+/// Tracking is paused, until a moment or until resumed.
+public struct PauseState: Codable, Sendable, Equatable {
+    static let metadataKey = "pause"
+    public var until: Double?
+    public init(until: Double?) { self.until = until }
 }
 
 /// Preferences shared by the app and the helper (stored in `app_metadata`).

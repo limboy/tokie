@@ -93,6 +93,20 @@ public struct DayRange: Sendable, Hashable {
         return DayRange(start: start, end: calendar.date(byAdding: .month, value: 1, to: start)!)
     }
 
+    /// Minutes from now until midnight, for "pause until tomorrow".
+    public static func minutesLeftToday(now: Date = Date()) -> Double {
+        max(1, day(containing: now).end.timeIntervalSince(now) / 60)
+    }
+
+    /// The stretch to compare this week or month with: the same one before it. While this range is still running,
+    /// only as much of the earlier one as has passed so far, so a Tuesday isn't compared with a full week.
+    public func previous(by unit: Calendar.Component, now: Date = Date(), calendar: Calendar = .current) -> DayRange? {
+        guard let prevStart = calendar.date(byAdding: unit, value: -1, to: start) else { return nil }
+        guard now < end else { return DayRange(start: prevStart, end: start) }
+        guard now > start, let sameMoment = calendar.date(byAdding: unit, value: -1, to: now) else { return nil }
+        return DayRange(start: prevStart, end: min(sameMoment, start))
+    }
+
     public var days: [DayRange] {
         var out: [DayRange] = []
         var cur = start

@@ -168,6 +168,10 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             return .success(Empty())
         case "pause":
             let minutes = req.args["minutes"].flatMap(Double.init)
+            // An unreadable or non-positive length must not turn into an open-ended (or instantly over) pause.
+            if req.args["minutes"] != nil, !(minutes.map { $0.isFinite && $0 > 0 } ?? false) {
+                return .failure("Pause length must be a positive number of minutes")
+            }
             collector.setPaused(true, until: minutes.map { Date().addingTimeInterval($0 * 60) })
             return .success(Empty())
         case "resume":

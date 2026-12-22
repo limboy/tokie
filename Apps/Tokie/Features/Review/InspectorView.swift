@@ -5,21 +5,18 @@ struct InspectorView: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
 
+    private var isSearching: Bool { !vm.query.trimmingCharacters(in: .whitespaces).isEmpty }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            SearchField(text: $vm.query, prompt: "Search this \(vm.scope.noun)")
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    switch vm.selection {
-                    case .hour(let dayStart, let hour):
-                        HourInspector(vm: vm, dayStart: dayStart, hour: hour)
-                    case .day(let dayStart):
-                        DayInspector(vm: vm, dayStart: dayStart)
-                    case nil:
-                        if let key = app.focus {
-                            UsageInspector(vm: vm, key: key)
-                        } else {
-                            RangeSummary(vm: vm)
-                        }
+                    if isSearching {
+                        SearchResults(vm: vm)
+                    } else {
+                        page
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,9 +29,25 @@ struct InspectorView: View {
         }
     }
 
+    @ViewBuilder private var page: some View {
+        switch vm.selection {
+        case .hour(let dayStart, let hour):
+            HourInspector(vm: vm, dayStart: dayStart, hour: hour)
+        case .day(let dayStart):
+            DayInspector(vm: vm, dayStart: dayStart)
+        case nil:
+            if let key = app.focus {
+                UsageInspector(vm: vm, key: key)
+            } else {
+                RangeSummary(vm: vm)
+            }
+        }
+    }
+
     /// Changes whenever the inspector switches to a different subject, so the swap cross-fades.
     private var contentID: String {
-        switch vm.selection {
+        if isSearching { return "search" }
+        return switch vm.selection {
         case .hour(let d, let h): "hour-\(d.timeIntervalSince1970)-\(h)"
         case .day(let d): "day-\(d.timeIntervalSince1970)"
         case nil: app.focus.map { "focus-\($0.isSite ? "site" : "app")-\($0.label)" } ?? "summary-\(vm.scope.noun)"
@@ -45,8 +58,12 @@ struct InspectorView: View {
         HStack(alignment: .top) {
             stat("Daily average", vm.activeDays > 0 ? DurationFormat.compact(vm.trackedSeconds / Double(vm.activeDays)) : "–",
                  help: vm.activeDays == 1 ? "Over 1 day with activity" : "Over \(vm.activeDays) days with activity")
-            stat("Apps", "\(vm.usage?.apps.count ?? 0)")
-            stat("Websites", "\(vm.usage?.sites.count ?? 0)")
+            let busiest = vm.busiestDay
+            stat("Busiest day", busiest.map { vm.scope == .week ? DateText.weekdayShort($0.day.start) : DateText.short($0.day.start) } ?? "–",
+                 help: busiest.map { "\(DateText.long($0.day.start)) · \(DurationFormat.compact($0.totalSeconds))" })
+            let peak = vm.peakHour
+            stat("Peak hour", peak.map { DateText.hour($0.hour) } ?? "–",
+                 help: peak.map { "\(DateText.hourSpan($0.hour)) · \(DurationFormat.compact($0.seconds)) this \(vm.scope.noun)" })
         }
         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
         .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1).padding(.horizontal, 18) }
@@ -55,7 +72,7 @@ struct InspectorView: View {
     private func stat(_ label: String, _ value: String, help: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
-            Text(value).font(Theme.figures(15, weight: .bold))
+            Text(value).font(Theme.figures(15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(help ?? "")
@@ -127,6 +144,61 @@ private struct DetailList: View {
     }
 }
 
+/// The inspector's search box. ⌘F focuses it; Esc clears it, then gives the keyboard back to the charts.
+private struct SearchField: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var text: String
+    let prompt: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .focused($focused)
+                .onExitCommand { focused = false }
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                }
+                .buttonStyle(.plain)
+                .help("Clear (Esc)")
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Theme.canvas))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(focused ? Theme.accent : Theme.border2, lineWidth: focused ? 1.5 : 1))
+        .onTapGesture { focused = true }
+        .help("Find apps, websites and window titles (⌘F)")
+        .onChange(of: app.searchRequests) { focused = true }
+        // Picking something in the charts or a list empties the field; hand the keyboard back too.
+        .onChange(of: text) { _, new in if new.isEmpty { focused = false } }
+    }
+}
+
+/// Apps and websites as two tabs over one list.
+private struct UsageTabs: View {
+    @ObservedObject var vm: ReviewModel
+    let report: UsageReport
+
+    var body: some View {
+        // Without websites there's nothing to switch to.
+        let sites = vm.listsSites && !report.sites.isEmpty
+        VStack(alignment: .leading, spacing: 10) {
+            if !report.sites.isEmpty {
+                SegmentPicker(items: [.init(value: false, label: "Apps \(report.apps.count)"),
+                                      .init(value: true, label: "Websites \(report.sites.count)")],
+                              selection: sites, fills: true) { vm.listsSites = $0 }
+            }
+            UsageList(vm: vm, items: sites ? report.sites : report.apps).id(sites)
+        }
+    }
+}
+
 /// A list of apps or sites; clicking one highlights it across the week or month.
 private struct UsageList: View {
     @EnvironmentObject var app: AppModel
@@ -135,15 +207,33 @@ private struct UsageList: View {
     var weight: Font.Weight = .regular
     var caption: (UsageStat) -> String? = { _ in nil }
 
+    @State private var showsAll = false
+    private static let limit = 12
+
     var body: some View {
         let top = items.first?.seconds ?? 1
+        // Never hide a single leftover behind a button that takes the same room.
+        let collapses = items.count > Self.limit + 1
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(items) { s in
-                UsageRow(stat: s, top: top, weight: weight, caption: caption(s),
+            ForEach(collapses && !showsAll ? Array(items.prefix(Self.limit)) : items) { s in
+                UsageRow(stat: s, top: top, bundleId: vm.bundleId(for: s.key), weight: weight, caption: caption(s),
                          help: "Highlight \(s.key.label) across the \(vm.scope.noun)") {
                     vm.selection = nil
                     app.focus = s.key
                 }
+                .contextMenu {
+                    Button("Highlight \(s.key.label)") { vm.selection = nil; app.focus = s.key }
+                    Divider()
+                    Button("Never Record \(s.key.label)…") { app.pendingExclusion = s.key }
+                        .disabled(app.isReadOnly)
+                }
+            }
+            if collapses {
+                Button(showsAll ? "Show fewer" : "Show all \(items.count)") { showsAll.toggle() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.top, 6)
             }
         }
     }
@@ -157,23 +247,84 @@ struct RangeSummary: View {
     @ObservedObject var vm: ReviewModel
 
     var body: some View {
-        let items = Array((vm.usage?.apps ?? []).prefix(12))
         let noun = vm.scope.noun
         let current = app.isShowingCurrentPeriod
         VStack(alignment: .leading, spacing: 14) {
-            InspectorHeader(section: current ? "This \(noun)" : vm.scope.rawValue, subtitle: nil) {
+            InspectorHeader(section: current ? "This \(noun)" : vm.scope.rawValue, subtitle: comparison(current)) {
                 Text(DurationFormat.compact(vm.trackedSeconds) + " tracked").font(Theme.figures(16, weight: .bold))
             }
-            if items.isEmpty {
+            if let usage = vm.usage, !usage.apps.isEmpty {
+                UsageTabs(vm: vm, report: usage)
+                Text("Click \(vm.listsSites ? "a website" : "an app")\(vm.scope == .week ? ", a day or an hour" : " or a day") for details.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+            } else {
                 EmptyNote(text: current
                     ? "Nothing recorded yet this \(noun). Tokie records the app and window in front while TokieHelper runs."
                     : "Nothing was recorded this \(noun).")
-            } else {
-                UsageList(vm: vm, items: items)
-                Text(vm.scope == .week ? "Click an app, a day or an hour for details." : "Click an app or a day for details.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
         }
+    }
+
+    /// "1h 20m more than by this time last week". Stated plainly, not colored: more time isn't good or bad.
+    private func comparison(_ current: Bool) -> String? {
+        guard let previous = vm.previousSeconds, vm.trackedSeconds > 0 else { return nil }
+        let noun = vm.scope.noun
+        let earlier = current ? "by this time last \(noun)" : "the \(noun) before"
+        let delta = vm.trackedSeconds - previous
+        guard abs(delta) >= 60 else { return "About the same as \(earlier)" }
+        return "\(DurationFormat.compact(abs(delta))) \(delta > 0 ? "more" : "less") than \(earlier)"
+    }
+}
+
+// MARK: - Search
+
+/// Everything in the visible week or month that matches the search field.
+private struct SearchResults: View {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var vm: ReviewModel
+
+    var body: some View {
+        let found = vm.search()
+        VStack(alignment: .leading, spacing: 14) {
+            InspectorHeader(section: "Search", subtitle: "“\(vm.query.trimmingCharacters(in: .whitespaces))” this \(vm.scope.noun)") {
+                Text(DurationFormat.compact(found?.seconds ?? 0) + " tracked").font(Theme.figures(16, weight: .bold))
+            }
+            if let found, !found.isEmpty {
+                if !found.items.isEmpty {
+                    SectionLabel("Apps & websites")
+                    UsageList(vm: vm, items: found.items)
+                }
+                if !found.windows.isEmpty {
+                    SectionLabel("Windows & pages")
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(found.windows) { w in windowRow(w) }
+                    }
+                }
+            } else {
+                EmptyNote(text: "No app, website or window title matches.")
+            }
+        }
+    }
+
+    private func windowRow(_ w: ActivitySearch.Window) -> some View {
+        Button { app.focus = w.key } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(w.title).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Text(DurationFormat.compact(w.seconds)).font(Theme.figures(12)).foregroundStyle(Theme.ink3)
+                }
+                HStack(spacing: 5) {
+                    ColorDot(color: Theme.usage(w.key), size: 6)
+                    Text(w.key.label).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowHoverStyle())
+        .padding(.horizontal, -8)
+        .help("\(w.title)\nHighlight \(w.key.label) across the \(vm.scope.noun)")
     }
 }
 
@@ -186,11 +337,10 @@ struct DayInspector: View {
 
     var body: some View {
         let report = vm.dayReport(for: dayStart)
-        let items = Array((report?.apps ?? []).prefix(12))
         VStack(alignment: .leading, spacing: 14) {
             BackLink(title: "\(vm.scope.rawValue) summary") { vm.selection = nil }
             InspectorHeader(section: Calendar.current.isDateInToday(dayStart) ? "Today" : "Day",
-                            subtitle: "\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked") {
+                            subtitle: subtitle(report)) {
                 Text(DateText.long(dayStart)).font(.system(size: 16, weight: .bold))
             }
             if vm.scope == .month {
@@ -201,12 +351,19 @@ struct DayInspector: View {
                 .buttonStyle(SmallBorderedButtonStyle())
                 .help("Open the week around \(DateText.short(dayStart)) (⌘1)")
             }
-            if items.isEmpty {
-                EmptyNote(text: "Nothing tracked on this day.")
+            if let report, !report.apps.isEmpty {
+                UsageTabs(vm: vm, report: report)
             } else {
-                UsageList(vm: vm, items: items)
+                EmptyNote(text: "Nothing tracked on this day.")
             }
         }
+    }
+
+    /// "7h 5m tracked · 09:00 – 17:50"
+    private func subtitle(_ report: UsageReport?) -> String {
+        let total = "\(DurationFormat.compact(report?.trackedSeconds ?? 0)) tracked"
+        guard let span = vm.activeSpan(on: dayStart) else { return total }
+        return "\(total) · \(DateText.time(span.from)) – \(DateText.time(span.to))"
     }
 }
 
@@ -247,7 +404,7 @@ struct UsageInspector: View {
             if let s = vm.stat(for: key) {
                 InspectorHeader(section: key.isSite ? "Website" : "App",
                                 subtitle: "\(DurationFormat.compact(s.seconds)) · \(percent(s.seconds)) of tracked time") {
-                    UsageLabel(key: key, size: 16, weight: .bold)
+                    UsageLabel(key: key, bundleId: vm.bundleId(for: key), size: 16, weight: .bold)
                 }
                 if key.isSite, !s.apps.isEmpty {
                     Text("In " + s.apps.joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(Theme.ink3)
@@ -263,7 +420,7 @@ struct UsageInspector: View {
                 }
             } else {
                 InspectorHeader(section: key.isSite ? "Website" : "App", subtitle: nil) {
-                    UsageLabel(key: key, size: 16, weight: .bold)
+                    UsageLabel(key: key, bundleId: vm.bundleId(for: key), size: 16, weight: .bold)
                 }
                 EmptyNote(text: "No time here in this \(vm.scope.noun).")
             }

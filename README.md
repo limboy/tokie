@@ -5,16 +5,17 @@ Tokie is a local-first automatic time tracker for macOS (macOS 14.4+, Swift 6, S
 ## Features
 
 - **Automatic tracking**: Event-driven via `NSWorkspace` notifications (app activation, sleep/wake, screen lock/unlock) with a 1 Hz fallback loop. Records the frontmost app, focused window title, document path (plus inferred `folder/file` paths for VS Code, Cursor, and Zed), and active browser tab URL/title.
-- **Weekly Screen Time-style review UI**: Displays seven 00–24 hourly stacked bar charts for the selected week with a live current-time marker, week navigation (`⌘[`, `⌘]`, `⌘T`), stable persisted colors per app/site, and an inspector for week, day, hour, or focused app/website breakdowns (`Esc` steps back out).
-- **Always-on menu bar helper (`TokieHelper`)**: Registered as a LaunchAgent (`SMAppService.agent`) so closing `Tokie.app` never interrupts tracking. It starts at login on its own; `Tokie.app` can optionally open at login too (**Settings › Tracking › Open Tokie at login**). Shows live tracking status, today's total, and quick pause (`15 min`, `1 hour`, `Until resumed`) / resume actions in a native menu bar menu.
+- **Weekly Screen Time-style review UI**: Displays seven 00–24 hourly stacked bar charts for the selected week with a live current-time marker, week navigation (`⌘[`, `⌘]`, `⌘T`), stable persisted colors per app/site, and an inspector for week, day, hour, or focused app/website breakdowns (`Esc` steps back out, arrow keys move the selected day or hour). Click the date to jump to any day, search apps, websites, and window titles with `⌘F`, and see how the week or month compares with the same point of the one before.
+- **Always-on menu bar helper (`TokieHelper`)**: Registered as a LaunchAgent (`SMAppService.agent`) so closing `Tokie.app` never interrupts tracking. It starts at login on its own; `Tokie.app` can optionally open at login too (**Settings › Tracking › Open Tokie at login**). Shows live tracking status, today's total and top apps, and quick pause (`15 min`, `1 hour`, `Until tomorrow`, `Until resumed`) / resume actions in a native menu bar menu. A pause survives helper restarts and reboots.
 - **Idle & call detection**: Configurable idle threshold (5, 15, or 30 minutes; default 5 minutes) that truncates idle tail time when triggered. Automatically suppresses idle detection while the frontmost app holds a display-sleep assertion (e.g. full-screen video or presentations) or during an active call. Call detection checks CoreAudio microphone-input process flags only—never opening audio streams—for Zoom, Microsoft Teams, FaceTime, Slack, Webex, and browser meetings on Google Meet, Teams, Zoom, and Whereby.
 - **Privacy-first defaults**:
   - Strips window titles and paths for password managers (1Password, Bitwarden, Apple Passwords, KeePassXC, Keychain Access) and seeds default exclusion rules that drop password manager entries and redact titles containing `"Bank"`.
+  - Exclusions you control under **Settings › Privacy**: skip an app, a website (with its subdomains), or windows by title, or record the app without its titles. Right-click any app or website in the main window to exclude it, optionally deleting its past activity.
   - Fail-closed private browsing detection (enabled by default): unconfirmed browser windows record only `"Private"` with no URL or path.
   - Configurable retention (`Forever`, `1 year`, `90 days`, `30 days`) with automatic and manual dictionary cleanup (`Clean Up Now`).
   - Optional title and path stripping on export.
-- **Reports & export**: Export `Today`, `Last 7 days`, `This month`, `Last month`, or custom date ranges to **CSV**, **JSON**, or **Markdown** from `Settings › Reports` or via the `tokie` CLI, with optional per-activity rows (`--activities`) and title redaction (`--strip-titles`).
-- **CLI & URL scheme**: Bundled `tokie` CLI plus `tokie://` deep links (`tokie://open?view=review|settings|reports&date=YYYY-MM-DD`, `tokie://pause?minutes=30`, `tokie://resume`).
+- **Reports & export**: Export `Today`, `Last 7 days`, `This month`, `Last month`, or custom date ranges to **CSV**, **JSON**, or **Markdown** from `Settings › Reports` (save or copy) or via the `tokie` CLI, with optional per-activity rows (`--activities`) and title redaction (`--strip-titles`).
+- **CLI & URL scheme**: Bundled `tokie` CLI plus `tokie://` deep links (`tokie://open?view=week|month|settings|privacy|reports&date=YYYY-MM-DD`, `tokie://pause?minutes=30`, `tokie://resume`).
 
 ## Browser Support & Permissions
 
@@ -22,7 +23,7 @@ Permissions are checked and requested on demand in **Settings › Permissions** 
 
 | Permission | Scope | Notes |
 | --- | --- | --- |
-| **Accessibility** (required) | Window titles, document paths, Firefox & Ladybird URLs | Granted to `TokieHelper`. Firefox address bar reading is opt-in under **Settings › Tracking**. |
+| **Accessibility** (required) | Window titles, document paths, Firefox & Ladybird URLs | Granted to `TokieHelper`. Firefox address bar reading is opt-in under **Settings › Privacy**. |
 | **Automation** (required for websites) | Active tab URL, title, and private-window state via Apple Events (300 ms timeout) | Supports **Safari, Google Chrome, Arc, Brave, Microsoft Edge, and Vivaldi**. |
 | **Screen Recording** (optional) | `CGWindowListCopyWindowInfo` window title fallback | Only needed for apps that do not expose window titles over Accessibility. |
 

@@ -392,3 +392,160 @@ private func ctx(app: String = "Xcode", bundle: String = "com.apple.dt.Xcode", t
         #expect(DurationFormat.compact(3 * 3600 + 41 * 60) == "3h 41m")
     }
 }
+
+@Suite struct RecorderExclusionTests {
+    private func sample(_ app: String, title: String?) -> ActivitySample {
+        ActivitySample(appKey: app, bundleId: app, executablePath: nil, appName: app, title: title, path: nil)
+    }
+
+    @Test func redactedWindowStaysOneRowAndLosesNoTime() throws {
+        let store = try makeStore()
+        try store.addExclusion(try #require(Rule.exclusion(.title, "Bank", action: .redactTitle)))
+        let rec = try ActivityRecorder(store: store)
+        let t0 = Date(unix: 1_000_000)
+        // Slightly under a second apart, as the helper's timer can be.
+        for i in 0...100 { try rec.observe(sample("Safari", title: "My Bank"), at: t0.addingTimeInterval(Double(i) * 0.95)) }
+        try rec.close(at: t0.addingTimeInterval(95))
+        let rows = try store.activities(from: t0.addingTimeInterval(-10), to: t0.addingTimeInterval(200))
+        #expect(rows.count == 1)
+        #expect(abs(rows.reduce(0) { $0 + $1.duration } - 95) < 0.001)
+        #expect(rows.allSatisfy { $0.title == nil })
+    }
+
+    @Test func newExclusionAppliesToTheWindowInFront() throws {
+        let store = try makeStore()
+        let rec = try ActivityRecorder(store: store)
+        let t0 = Date(unix: 1_000_000)
+        for i in 0...10 { try rec.observe(sample("Diary", title: "Secret"), at: t0.addingTimeInterval(Double(i))) }
+        let rule = try store.addExclusion(try #require(Rule.exclusion(.app, "diary")))
+        try rec.reloadRules()
+        for i in 11...60 { try rec.observe(sample("Diary", title: "Secret"), at: t0.addingTimeInterval(Double(i))) }
+        #expect(rec.currentSample == nil)
+        try rec.close(at: t0.addingTimeInterval(60))
+        func rows() throws -> [Activity] { try store.activities(from: t0.addingTimeInterval(-10), to: t0.addingTimeInterval(200)) }
+        // What was saved before the exclusion stays until its history is removed too.
+        #expect(try rows().allSatisfy { $0.endAt <= t0.unix + 10 })
+        try BatchReclassifier.applyExclusionToHistory(rule, store.db)
+        #expect(try rows().isEmpty)
+    }
+
+    @Test func unrelatedRuleChangeKeepsTheCurrentRow() throws {
+        let store = try makeStore()
+        let rec = try ActivityRecorder(store: store)
+        let t0 = Date(unix: 1_000_000)
+        for i in 0...40 {
+            try rec.observe(sample("Xcode", title: "A"), at: t0.addingTimeInterval(Double(i)))
+            if i == 20 {
+                try store.addExclusion(try #require(Rule.exclusion(.app, "Mail")))
+                try rec.reloadRules()
+            }
+        }
+        try rec.close(at: t0.addingTimeInterval(40))
+        let rows = try store.activities(from: t0.addingTimeInterval(-10), to: t0.addingTimeInterval(200))
+        #expect(rows.count == 1 && rows.first?.duration == 40)
+    }
+
+    @Test func siteExclusionCoversSubdomainsOnly() throws {
+        let rule = try #require(Rule.exclusion(.site, "https://www.Example.com/login"))
+        #expect(rule.exclusionKind == .site && rule.exclusionSummary == "example.com")
+        let e = RuleEngine(rules: [rule])
+        #expect(e.exclusion(for: ctx(path: "https://example.com/a")) == .drop)
+        #expect(e.exclusion(for: ctx(path: "https://mail.example.com/")) == .drop)
+        #expect(e.exclusion(for: ctx(path: "https://notexample.com/")) == nil)
+        #expect(e.exclusion(for: ctx(path: nil)) == nil)
+        #expect(Rule.exclusion(.site, "not a site") == nil)
+        #expect(Rule.exclusion(.app, "  ") == nil)
+    }
+
+    @Test func addingTheSameExclusionTwiceTurnsItBackOn() throws {
+        let store = try makeStore()
+        var first = try store.addExclusion(try #require(Rule.exclusion(.app, "Diary")))
+        first.isEnabled = false
+        try store.save(first)
+        try store.addExclusion(try #require(Rule.exclusion(.app, "diary")))
+        let all = try store.exclusions()
+        #expect(all.count == 1 && all[0].isEnabled)
+    }
+
+    @Test func defaultExclusionsReadWellInAList() throws {
+        let store = try makeStore()
+        try SampleData.seedDefaultExclusionsIfEmpty(store)
+        #expect(try store.exclusions().map(\.exclusionSummary)
+            == ["1Password, Bitwarden, Passwords, KeePassXC", "Titles containing “Bank”"])
+    }
+
+    @Test func pauseSurvivesARestartUntilItRunsOut() throws {
+        let store = try makeStore()
+        #expect(store.pauseState() == nil)
+        try store.savePauseState(PauseState(until: 1000))
+        #expect(store.pauseState(now: Date(unix: 999)) == PauseState(until: 1000))
+        #expect(store.pauseState(now: Date(unix: 1000)) == nil)
+        try store.savePauseState(PauseState(until: nil))
+        #expect(store.pauseState() == PauseState(until: nil))
+        try store.savePauseState(nil)
+        #expect(store.pauseState() == nil)
+    }
+}
+
+@Suite struct PeriodTests {
+    private func calendar(_ tz: String) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: tz)!
+        return c
+    }
+
+    private func date(_ c: Calendar, _ y: Int, _ m: Int, _ d: Int, _ h: Int = 0) -> Date {
+        c.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    @Test func previousPeriodStopsAtTheSameMoment() {
+        let c = calendar("UTC")
+        let week = DayRange(start: date(c, 2026, 12, 21), end: date(c, 2026, 12, 28))
+        #expect(week.previous(by: .weekOfYear, now: date(c, 2026, 12, 22, 13), calendar: c)
+            == DayRange(start: date(c, 2026, 12, 14), end: date(c, 2026, 12, 15, 13)))
+        #expect(week.previous(by: .weekOfYear, now: date(c, 2027, 1, 5), calendar: c)
+            == DayRange(start: date(c, 2026, 12, 14), end: week.start))
+        #expect(week.previous(by: .weekOfYear, now: date(c, 2026, 12, 1), calendar: c) == nil)
+        // March 31 has no counterpart in February: compare with the whole month.
+        let march = DayRange.month(containing: date(c, 2027, 3, 31), calendar: c)
+        #expect(march.previous(by: .month, now: date(c, 2027, 3, 31, 12), calendar: c)
+            == DayRange(start: date(c, 2027, 2, 1), end: date(c, 2027, 2, 28, 12)))
+    }
+
+    @Test func hoursFollowTheClockAcrossDaylightSaving() {
+        let c = calendar("America/New_York")
+        for (day, repeated, skipped) in [(date(c, 2026, 3, 8), nil, 2), (date(c, 2026, 11, 1), 1, nil)] as [(Date, Int?, Int?)] {
+            let range = DayRange.day(containing: day, calendar: c)
+            let noon = c.date(bySettingHour: 12, minute: 0, second: 0, of: day)!.unix
+            let a = Activity(id: 1, startAt: noon, endAt: noon + 600, appKey: "x", appName: "X")
+            let out = HourlyDayUsage.compute(days: [range], activities: [a], calendar: c)[0]
+            #expect(out.hours.count == 24)
+            #expect(out.hours[12].totalSeconds == 600)
+            #expect(out.hours.reduce(0) { $0 + $1.totalSeconds } == 600)
+            #expect(out.hours.first?.startAt == range.start.unix && out.hours.last?.endAt == range.end.unix)
+            for h in out.hours {
+                #expect(h.endAt - h.startAt == (h.hour == repeated ? 7200 : h.hour == skipped ? 0 : 3600))
+            }
+        }
+    }
+
+    @Test func searchFindsNamesTitlesAndSitesOnce() {
+        let day = DayRange(start: Date(unix: 0), end: Date(unix: 86400))
+        let acts = [
+            Activity(id: 1, startAt: 0, endAt: 600, appKey: "f", bundleId: "com.figma.Desktop", appName: "Figma", title: "Acme — Dashboard"),
+            Activity(id: 2, startAt: 300, endAt: 900, appKey: "c", appName: "Chrome", title: "ACME-212", path: "https://linear.app/acme", domain: "linear.app"),
+            Activity(id: 3, startAt: 900, endAt: 1000, appKey: "x", appName: "Xcode", title: "main.swift"),
+            Activity(id: 4, startAt: 1000, endAt: 1100, appKey: "c", appName: "Chrome", title: PrivacyConstants.privateTitle),
+        ]
+        let report = UsageReport.compute(range: day, activities: acts)
+        #expect(report.bundleIds["Figma"] == "com.figma.Desktop")
+        func search(_ q: String) -> ActivitySearch { ActivitySearch.run(q, range: day, activities: acts, report: report) }
+        let acme = search(" acme ")
+        #expect(acme.seconds == 900)
+        #expect(acme.items.isEmpty)
+        #expect(acme.windows.map(\.title) == ["ACME-212", "Acme — Dashboard"])
+        #expect(search("linear").items.map(\.key) == [.site("linear.app")])
+        #expect(search("chrome").seconds == 700)
+        #expect(search("private").isEmpty && search("  ").isEmpty)
+    }
+}

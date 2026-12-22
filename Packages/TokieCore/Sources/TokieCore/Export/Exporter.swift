@@ -57,7 +57,7 @@ public enum Exporter {
     }
 
     static func csvField(_ s: String) -> String {
-        if s.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" }) {
+        if s.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) {
             return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return s

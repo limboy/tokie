@@ -220,25 +220,110 @@ enum DateText {
         return "\(short(r.start)) – \(short(last)), \(y)"
     }
 
-    /// "09:00 – 10:00" for an hour of the day.
-    static func hourSpan(_ hour: Int) -> String { String(format: "%02d:00 – %02d:00", hour, hour + 1) }
+    /// Whether the user's clock runs 1–12 with AM/PM.
+    private static let uses12Hour =
+        DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .autoupdatingCurrent)?.contains("a") ?? false
+    private static let hourF = formatter("j")
+
+    /// "9:00" / "09:00" / "9 AM" for a clock hour (24 is midnight at the end of the day).
+    static func hour(_ hour: Int) -> String {
+        guard uses12Hour, let d = Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour % 24)) else {
+            return String(format: "%02d:00", hour)
+        }
+        return hourF.string(from: d)
+    }
+
+    /// Short form for chart axes: "06" or "6 AM".
+    static func hourTick(_ h: Int) -> String { uses12Hour ? hour(h) : String(format: "%02d", h) }
+
+    /// "09:00 – 10:00" or "9 AM – 10 AM" for an hour of the day.
+    static func hourSpan(_ h: Int) -> String { "\(hour(h)) – \(hour(h + 1))" }
 }
 
-/// One app or website with its color, name and time; used by the inspector and Reports.
+/// App icons by bundle identifier. Lookups go through Launch Services, so each is done once.
+@MainActor
+enum AppIcons {
+    private static var cache: [String: NSImage?] = [:]
+
+    static func icon(_ bundleId: String?) -> NSImage? {
+        guard let bundleId else { return nil }
+        if let known = cache[bundleId] { return known }
+        let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
+        cache[bundleId] = .some(icon)
+        return icon
+    }
+}
+
+/// One app or website with its icon and name. Apps that aren't installed here fall back to their color swatch,
+/// and websites get a globe in theirs.
 struct UsageLabel: View {
     let key: UsageKey
+    var bundleId: String?
     var size: CGFloat = 13
     var weight: Font.Weight = .regular
 
     var body: some View {
-        HStack(spacing: 8) {
-            ColorDot(color: Theme.usage(key), size: 8)
+        HStack(spacing: 7) {
+            mark.frame(width: size + 4, height: size + 4)
             Text(key.label).font(.system(size: size, weight: weight)).lineLimit(1).truncationMode(.middle)
-            if key.isSite {
-                Image(systemName: "globe").font(.system(size: size - 3)).foregroundStyle(Theme.muted)
-                    .help("Website")
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if key.isSite {
+            Image(systemName: "globe").font(.system(size: size, weight: .medium)).foregroundStyle(Theme.usage(key))
+                .accessibilityLabel("Website")
+        } else if let icon = AppIcons.icon(bundleId) {
+            Image(nsImage: icon).resizable().interpolation(.high).accessibilityHidden(true)
+        } else {
+            ColorDot(color: Theme.usage(key), size: 9)
+        }
+    }
+}
+
+/// Compact segmented control matching the header chrome.
+struct SegmentPicker<Value: Hashable>: View {
+    struct Item { var value: Value; var label: String; var help: String = "" }
+
+    let items: [Item]
+    let selection: Value
+    /// Stretch the segments to fill the available width.
+    var fills = false
+    let select: (Value) -> Void
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.value) { item in
+                let on = item.value == selection
+                Button { select(item.value) } label: {
+                    Text(item.label)
+                        .font(.system(size: 12, weight: on ? .semibold : .medium).monospacedDigit())
+                        .foregroundStyle(on ? Theme.ink : Theme.muted)
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: fills ? .infinity : nil)
+                        .frame(height: 24)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(Theme.segmentOn)
+                                    .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
+                                    .matchedGeometryEffect(id: "on", in: ns)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.help)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .padding(3)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.segmentBg))
+        .animation(.spring(response: 0.25, dampingFraction: 0.9), value: selection)
     }
 }
 
@@ -246,6 +331,7 @@ struct UsageLabel: View {
 struct UsageRow: View {
     let stat: UsageStat
     let top: Double
+    var bundleId: String?
     var weight: Font.Weight = .regular
     /// Optional second line, e.g. the main window title in an hour.
     var caption: String?
@@ -256,7 +342,7 @@ struct UsageRow: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    UsageLabel(key: stat.key, size: 12, weight: weight)
+                    UsageLabel(key: stat.key, bundleId: bundleId, size: 12, weight: weight)
                     Spacer(minLength: 8)
                     Text(DurationFormat.compact(stat.seconds)).font(Theme.figures(12)).foregroundStyle(Theme.ink3)
                 }
@@ -320,22 +406,46 @@ struct FlowRow: Layout {
     }
 }
 
-extension View {
-    /// Handle Esc while this view's window is key. Return false to let the key through (e.g. to an alert).
-    func onEscapeKey(_ handler: @escaping () -> Bool) -> some View {
-        background(EscapeKeyMonitor(handler: handler))
+enum NavigationKey {
+    case escape, left, right, up, down
+
+    init?(keyCode: UInt16) {
+        switch keyCode {
+        case 53: self = .escape
+        case 123: self = .left
+        case 124: self = .right
+        case 125: self = .down
+        case 126: self = .up
+        default: return nil
+        }
     }
 }
 
-/// Local key monitor scoped to one window; SwiftUI's cancel-action shortcut needs a focused control,
+extension View {
+    /// Handle Esc and the arrow keys while this view's window is key. Return false to let the key through
+    /// (e.g. to an alert or a scroll view). Arrows typed into a text field are never intercepted.
+    func onNavigationKey(_ handler: @escaping (NavigationKey) -> Bool) -> some View {
+        background(NavigationKeyMonitor(handler: handler))
+    }
+}
+
+/// Local key monitor scoped to one window; SwiftUI's key handling needs a focused control,
 /// which a chart-only window doesn't have.
-private struct EscapeKeyMonitor: NSViewRepresentable {
-    let handler: () -> Bool
+private struct NavigationKeyMonitor: NSViewRepresentable {
+    let handler: (NavigationKey) -> Bool
+
+    /// Keeps the search field from grabbing the keyboard as soon as the window opens.
+    private final class HostView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
+        }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+        let view = HostView()
         context.coordinator.view = view
         context.coordinator.handler = handler
         context.coordinator.start()
@@ -349,18 +459,19 @@ private struct EscapeKeyMonitor: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         weak var view: NSView?
-        var handler: (() -> Bool)?
+        var handler: ((NavigationKey) -> Bool)?
         private var monitor: Any?
 
         func start() {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else {
-                    return event
-                }
+                // Arrow keys always carry the function and numeric-pad flags.
+                let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                guard let key = NavigationKey(keyCode: event.keyCode), modifiers.isEmpty else { return event }
                 let eventWindow = event.window.map(ObjectIdentifier.init)
                 let handled = MainActor.assumeIsolated { () -> Bool in
                     guard let self, let window = self.view?.window, eventWindow == ObjectIdentifier(window) else { return false }
-                    return self.handler?() == true
+                    if key != .escape, window.firstResponder is NSText { return false }
+                    return self.handler?(key) == true
                 }
                 return handled ? nil : event
             }

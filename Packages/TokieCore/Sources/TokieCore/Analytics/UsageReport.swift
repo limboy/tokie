@@ -129,6 +129,8 @@ public struct UsageReport: Sendable {
     /// Websites visited in each app (keyed by app name), longest first.
     public var sitesByApp: [String: [UsageStat]]
     public var byDay: [(day: Date, seconds: Double)]
+    /// Bundle identifier of each app (keyed by app name), for showing its icon.
+    public var bundleIds: [String: String]
 
     public static func compute(range: DayRange, activities: [Activity], detailLimit: Int = 8) -> UsageReport {
         let window = Interval(range.start.unix, range.end.unix)
@@ -139,8 +141,10 @@ public struct UsageReport: Sendable {
         var items: [UsageKey: Acc] = [:]
         var apps: [UsageKey: Acc] = [:]
         var appSites: [String: [UsageKey: Acc]] = [:]
+        var bundleIds: [String: String] = [:]
         for a in live {
             guard let iv = Interval(a.startAt, a.endAt).clipped(to: window) else { continue }
+            if let b = a.bundleId { bundleIds[a.appName] = b }
             let secs = iv.length
             let detail = a.isPrivate ? PrivacyConstants.privateTitle : (a.title ?? a.path ?? "")
             func add(_ m: inout [UsageKey: Acc], _ key: UsageKey) {
@@ -172,7 +176,7 @@ public struct UsageReport: Sendable {
         }
         return UsageReport(range: range, trackedSeconds: Intervals.total(intervals), items: itemStats,
                            apps: stats(apps), sites: itemStats.filter(\.key.isSite),
-                           sitesByApp: appSites.mapValues(stats), byDay: byDay)
+                           sitesByApp: appSites.mapValues(stats), byDay: byDay, bundleIds: bundleIds)
     }
 }
 
@@ -204,7 +208,8 @@ public struct HourBucket: Sendable, Hashable, Identifiable {
     public var startAt: Double
     public var endAt: Double
     public var totalSeconds: Double
-    /// Non-idle slices clipped to this hour, scaled if needed so their sum equals `totalSeconds` (<= 3600).
+    /// Non-idle slices clipped to this hour, scaled if needed so their sum equals `totalSeconds`: at most 3600,
+    /// except for the hour that happens twice when daylight saving ends.
     public var slices: [HourlySlice]
     public var id: Int { hour }
 
@@ -224,7 +229,26 @@ public struct HourlyDayUsage: Sendable, Hashable, Identifiable {
         self.day = day; self.totalSeconds = totalSeconds; self.hours = hours
     }
 
-    public static func compute(days: [DayRange], activities: [Activity]) -> [HourlyDayUsage] {
+    /// Unix start and end of each clock hour of `day`. An hour skipped by daylight saving is empty (start == end),
+    /// and one that repeats spans both passes, so bars always sit under the time the clock showed.
+    static func clockHours(of day: DayRange, calendar: Calendar) -> [(start: Double, end: Double)] {
+        let s = day.start.unix, e = day.end.unix
+        if e - s == 86400 { return (0..<24).map { (s + Double($0) * 3600, s + Double($0 + 1) * 3600) } }
+        var spans: [Int: (start: Double, end: Double)] = [:]
+        for t in stride(from: s, to: e, by: 1800) {
+            let h = calendar.component(.hour, from: Date(unix: t))
+            let end = min(e, t + 1800)
+            spans[h] = (spans[h]?.start ?? t, end)
+        }
+        var next = e
+        return (0..<24).reversed().map { h in
+            let span = spans[h] ?? (next, next)
+            next = span.start
+            return span
+        }.reversed()
+    }
+
+    public static func compute(days: [DayRange], activities: [Activity], calendar: Calendar = .current) -> [HourlyDayUsage] {
         let live = activities.filter { !$0.isIdle }
         return days.map { day in
             let dayWindow = Interval(day.start.unix, day.end.unix)
@@ -233,9 +257,8 @@ public struct HourlyDayUsage: Sendable, Hashable, Identifiable {
 
             var buckets: [HourBucket] = []
             buckets.reserveCapacity(24)
-            for h in 0..<24 {
-                let hs = day.start.unix + Double(h) * 3600
-                let he = h == 23 ? day.end.unix : min(day.end.unix, hs + 3600)
+            for (h, span) in clockHours(of: day, calendar: calendar).enumerated() {
+                let (hs, he) = span
                 guard he > hs else {
                     buckets.append(HourBucket(hour: h, startAt: hs, endAt: hs, totalSeconds: 0, slices: []))
                     continue
@@ -249,7 +272,7 @@ public struct HourlyDayUsage: Sendable, Hashable, Identifiable {
                     clipped.append(iv)
                     acc[SliceKey(key: UsageKey(a), appName: a.appName), default: 0] += iv.length
                 }
-                let unionSecs = min(3600.0, Intervals.total(clipped))
+                let unionSecs = min(he - hs, Intervals.total(clipped))
                 let rawSum = acc.values.reduce(0, +)
                 let scale = (rawSum > unionSecs && rawSum > 0) ? (unionSecs / rawSum) : 1.0
                 let slices = acc

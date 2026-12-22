@@ -19,6 +19,7 @@ struct MonthCalendar: View {
             let n = CGFloat(max(1, rows.count))
             let avail = g.size.height - 2 * Self.vPad - Self.headerH - n * Self.spacing
             let cellH = max(Self.minCellH, floor(avail / n))
+            let cellW = (g.size.width - 36 - Self.weekColW - 7 * Self.spacing) / 7
             ScrollView(.vertical) {
                 VStack(spacing: Self.spacing) {
                     weekdayHeader
@@ -27,7 +28,7 @@ struct MonthCalendar: View {
                             ForEach(0..<7, id: \.self) { c in
                                 Group {
                                     if let d = row[c] {
-                                        MonthDayCell(vm: vm, dayUsage: d)
+                                        MonthDayCell(vm: vm, dayUsage: d, compact: cellW < 100)
                                     } else {
                                         Color.clear
                                     }
@@ -79,6 +80,8 @@ private struct MonthDayCell: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var vm: ReviewModel
     let dayUsage: HourlyDayUsage
+    /// Tighter margins and labels for the small tiles of a small window.
+    let compact: Bool
 
     @State private var hovered = false
 
@@ -112,7 +115,7 @@ private struct MonthDayCell: View {
                     Spacer(minLength: 0)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, compact ? 7 : 10)
             .padding(.top, 8)
             .padding(.bottom, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -126,6 +129,7 @@ private struct MonthDayCell: View {
         .allowsHitTesting(!isFuture)
         .help(isFuture ? "" : tooltip)
         .accessibilityLabel(tooltip)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .animation(.easeOut(duration: 0.12), value: hovered)
         .animation(.easeOut(duration: 0.15), value: isSelected)
     }
@@ -135,13 +139,14 @@ private struct MonthDayCell: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 4) {
             dayNumber
-            Spacer(minLength: 2)
+            Spacer(minLength: 0)
             if !isFuture {
                 Text(shownSeconds > 0 ? DurationFormat.compact(shownSeconds) : "–")
-                    .font(Theme.figures(12, weight: shownSeconds > 0 ? .semibold : .regular))
+                    .font(Theme.figures(compact ? 10 : 12, weight: shownSeconds > 0 ? .semibold : .regular))
                     .foregroundStyle(shownSeconds > 0 ? Theme.ink : Theme.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
             }
         }
         .frame(height: 22)
@@ -152,6 +157,7 @@ private struct MonthDayCell: View {
         return Text("\(n)")
             .font(Theme.figures(12, weight: .semibold))
             .foregroundStyle(isToday ? Color.white : Theme.ink2)
+            .fixedSize()
             .frame(minWidth: 22, minHeight: 22)
             .background { if isToday { Circle().fill(Theme.accent) } }
             .padding(.leading, isToday ? -5 : -6)
@@ -181,29 +187,30 @@ private struct MonthDayCell: View {
             let fit = max(0, Int(g.size.height / Self.appRowH))
             let overflow = all.count > fit
             let shown = overflow ? max(0, fit - 1) : all.count
-            let narrow = g.size.width < 84
+            // Narrow tiles keep the names and leave the times to the tooltip and inspector: "X… 1h 17m" helps nobody.
+            let narrow = g.size.width < 116
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(all.prefix(shown)) { line in
                     HStack(spacing: 5) {
                         ColorDot(color: Theme.usage(line.key), size: 6)
-                        if !narrow {
-                            Text(line.key.label)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.ink2)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        Spacer(minLength: 4)
-                        Text(DurationFormat.compact(line.seconds))
-                            .font(Theme.figures(10.5))
-                            .foregroundStyle(Theme.muted)
+                        Text(line.key.label)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.ink2)
                             .lineLimit(1)
-                            .fixedSize()
+                            .truncationMode(.tail)
+                        if !narrow {
+                            Spacer(minLength: 4)
+                            Text(DurationFormat.compact(line.seconds))
+                                .font(Theme.figures(10.5))
+                                .foregroundStyle(Theme.muted)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
                     .frame(height: Self.appRowH)
                 }
                 if overflow && fit > 0 {
-                    Text("+\(all.count - shown) more")
+                    Text(compact ? "+\(all.count - shown)" : "+\(all.count - shown) more")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Theme.muted)
                         .frame(height: Self.appRowH)
@@ -236,7 +243,7 @@ private struct MonthDayCell: View {
         var parts = ["\(date) · \(DurationFormat.compact(dayUsage.totalSeconds))"]
         let active = dayUsage.hours.filter { $0.totalSeconds > 0 }
         if let first = active.first, let last = active.last {
-            parts.append("active \(String(format: "%02d:00", first.hour))–\(String(format: "%02d:00", last.hour + 1))")
+            parts.append("active \(DateText.hour(first.hour)) – \(DateText.hour(last.hour + 1))")
         }
         return parts.joined(separator: " · ")
     }
@@ -273,11 +280,8 @@ private struct HourStrip: View {
             }
 
             if isToday {
-                let elapsed = vm.now.timeIntervalSince(dayUsage.day.start) / 3600
-                if elapsed >= 0 && elapsed < 24 {
-                    let x = (CGFloat(elapsed) * slot).rounded() + 0.5
-                    ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: plotH)), with: .color(Theme.now.opacity(0.7)))
-                }
+                let x = (CGFloat(vm.nowHour) * slot).rounded() + 0.5
+                ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: plotH)), with: .color(Theme.now.opacity(0.7)))
             }
         }
         .accessibilityHidden(true)
@@ -347,36 +351,10 @@ private struct WeekTotalButton: View {
 /// "Week | Month" segmented control in the window header.
 struct ScopePicker: View {
     @EnvironmentObject var app: AppModel
-    @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(AppModel.ReviewScope.allCases) { scope in
-                let on = app.reviewScope == scope
-                Button { app.setScope(scope) } label: {
-                    Text(scope.rawValue)
-                        .font(.system(size: 12, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? Theme.ink : Theme.muted)
-                        .padding(.horizontal, 12)
-                        .frame(height: 24)
-                        .background {
-                            if on {
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(Theme.segmentOn)
-                                    .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
-                                    .matchedGeometryEffect(id: "scope", in: ns)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("\(scope.rawValue) (⌘\(scope == .week ? 1 : 2))")
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.segmentBg))
-        .animation(.spring(response: 0.25, dampingFraction: 0.9), value: app.reviewScope)
+        SegmentPicker(items: AppModel.ReviewScope.allCases.map { scope in
+            .init(value: scope, label: scope.rawValue, help: "\(scope.rawValue) (⌘\(scope == .week ? 1 : 2))")
+        }, selection: app.reviewScope) { app.setScope($0) }
     }
 }

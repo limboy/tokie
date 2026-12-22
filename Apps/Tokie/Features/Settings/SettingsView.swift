@@ -10,6 +10,7 @@ struct SettingsView: View {
         TabView(selection: $app.settingsTab) {
             pane(.permissions) { PermissionsTab() }
             pane(.tracking) { TrackingTab() }
+            pane(.privacy) { PrivacyTab() }
             pane(.reports) { ReportsView() }
             pane(.cli) { CLITab() }
             pane(.updates) { UpdatesTab(updater: app.updater) }
@@ -25,14 +26,16 @@ struct SettingsView: View {
 
 /// Fixed-width grouped form sized to its content, shared by every settings pane.
 struct SettingsForm<Content: View>: View {
+    /// For panes whose content can outgrow the screen: a fixed height to scroll in, instead of sizing to fit.
+    var scrollHeight: CGFloat?
     @ViewBuilder var content: Content
 
     var body: some View {
         Form { content }
             .formStyle(.grouped)
-            .scrollDisabled(true)
-            .frame(width: 620)
-            .fixedSize(horizontal: false, vertical: true)
+            .scrollDisabled(scrollHeight == nil)
+            .frame(width: 620, height: scrollHeight)
+            .fixedSize(horizontal: false, vertical: scrollHeight == nil)
     }
 }
 
@@ -173,6 +176,7 @@ struct PermissionsTab: View {
         loading = true
         defer { loading = false }
         status = try? await ControlSocketClient(timeout: 4).callAsync("permission_status", as: PermissionStatus.self)
+        if let status { app.accessibility = status.accessibility }
     }
 
     private func request(_ cmd: String, _ args: [String: String] = [:]) {
@@ -291,6 +295,8 @@ struct TrackingTab: View {
     @State private var s = TokieSettings()
     @State private var loaded = false
     @State private var confirmSample = false
+    @State private var pendingRetention: Int?
+    @State private var cleanUpResult: String?
     @StateObject private var launchAtLogin = LaunchAtLogin()
 
     var body: some View {
@@ -335,20 +341,7 @@ struct TrackingTab: View {
             }
 
             Section {
-                Toggle(isOn: setting(\.failClosedPrivateWindows)) {
-                    Text("Treat unconfirmed browser windows as private")
-                    Text("If Tokie can’t confirm a window is a normal one, it records only “Private”.")
-                }
-                Toggle(isOn: setting(\.readFirefoxAddressBar)) {
-                    Text("Read the Firefox address bar")
-                    Text("Uses Accessibility and may slow Firefox slightly.")
-                }
-            } header: {
-                Text("Privacy")
-            }
-
-            Section {
-                Picker(selection: Binding(get: { s.retentionDays ?? 0 }, set: { s.retentionDays = $0 == 0 ? nil : $0; save() })) {
+                Picker(selection: Binding(get: { s.retentionDays ?? 0 }, set: { setRetention($0) })) {
                     Text("Forever").tag(0)
                     Text("1 year").tag(365)
                     Text("90 days").tag(90)
@@ -367,7 +360,7 @@ struct TrackingTab: View {
                 }
                 LabeledContent {
                     HStack {
-                        Button("Clean Up Now") { app.helperCall("dictionary_gc") }
+                        Button("Clean Up Now", action: cleanUp)
                         Button("Load Sample Week…") { confirmSample = true }
                     }
                 } label: {
@@ -376,12 +369,26 @@ struct TrackingTab: View {
                 }
             } header: {
                 Text("Data")
+            } footer: {
+                if let cleanUpResult { Text(cleanUpResult).foregroundStyle(.secondary) }
             }
         }
         .toggleStyle(.switch)
         .onAppear {
             if !loaded { s = app.settings; loaded = true }
             launchAtLogin.refresh()
+        }
+        // The Privacy pane edits the same settings; never save a stale copy over them.
+        .onChange(of: app.settings) { _, new in s = new }
+        .confirmationDialog(
+            "Delete activity older than \(pendingRetention == 365 ? "1 year" : "\(pendingRetention ?? 0) days")?",
+            isPresented: Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } }),
+            presenting: pendingRetention
+        ) { days in
+            Button("Delete Older Activity", role: .destructive) { s.retentionDays = days; save() }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Tokie deletes it within a few hours and keeps doing so as activity ages. It can’t be recovered; export it first in Reports if you may need it.")
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // Picks up changes made in System Settings › Login Items.
@@ -402,6 +409,28 @@ struct TrackingTab: View {
     }
 
     private func save() { app.saveSettings(s) }
+
+    /// Keeping more is applied right away; keeping less deletes data, so it asks first.
+    private func setRetention(_ days: Int) {
+        if days != 0, days < s.retentionDays ?? .max {
+            pendingRetention = days
+        } else {
+            s.retentionDays = days == 0 ? nil : days
+            save()
+        }
+    }
+
+    private func cleanUp() {
+        Task {
+            do {
+                let removed = try await ControlSocketClient(timeout: 30).callAsync("dictionary_gc", as: [String: String].self)
+                let count = ["titles", "paths"].compactMap { removed[$0].flatMap(Int.init) }.reduce(0, +)
+                cleanUpResult = count == 0 ? "Nothing to clean up." : "Removed \(count) unused \(count == 1 ? "title or address" : "titles and addresses")."
+            } catch {
+                cleanUpResult = error.localizedDescription
+            }
+        }
+    }
 }
 
 // MARK: - CLI
